@@ -24,6 +24,7 @@ import { openHelp } from './ui/help.js';
 import { initSync, openSync } from './ui/sync.js';
 import { confirmWebStarted, NATIVE, onBackButton, onVisibility } from './ui/native.js';
 import { initUpdates } from './ui/update.js';
+import { initWidget } from './ui/widget.js';
 
 function bind() {
   $$('[data-icon]').forEach((el) => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)));
@@ -194,6 +195,7 @@ async function init() {
   if (NATIVE) {
     // Dentro de la APK la app ya está en el móvil: no hace falta service worker. Se actualiza desde dentro.
     document.documentElement.classList.add('native');
+    initWidget(); // balance en el widget; si se abrió con su − o +, abre «añadir gasto / ingreso»
     initUpdates();
   } else if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

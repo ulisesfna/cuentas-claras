@@ -57,7 +57,7 @@ buscador y accesos directos a cada pantalla.
 
 - **Sincronización en la nube**: en lugar de Dropbox o Google Drive, se sincroniza con tu
   propio servidor de Cloudflare y los datos van cifrados de extremo a extremo (ver abajo).
-- **Widget de pantalla de inicio**: las apps web no pueden crear widgets nativos.
+- **Widget de pantalla de inicio**: solo en la app de Android (las apps web no pueden crearlos).
 - **Copia automática**: usa la File System Access API, disponible en Chrome y Edge de
   escritorio. En el móvil hay que descargar la copia a mano (la app avisa a los 30 días).
 - **Cifrado con PIN**: un PIN de 4 dígitos solo tiene 10.000 combinaciones; protege frente
@@ -122,6 +122,11 @@ que todo funciona igual, con estas diferencias:
 - Las copias de seguridad y los CSV se guardan con el menú **Compartir** (Drive, Archivos, correo…).
 - El botón **atrás** de Android cierra la pantalla o el diálogo de encima; en la principal, minimiza.
 - **Se actualiza desde dentro**, sin pasar por el navegador (ver «Actualizar» más abajo).
+- **Widget** «Balance del mes» (4×1), como el de Monefy: el balance del mes de todas las cuentas
+  y los botones **−** y **+**, que abren directamente «añadir gasto» / «añadir ingreso» (con código,
+  primero lo pide). Se añade manteniendo pulsada la pantalla de inicio → Widgets → Cuentas Claras.
+  Con código de acceso, el saldo se ve como «••••» salvo que actives *Código y cifrado → Saldo
+  visible en el widget*. Si cambia el mes sin abrir la app, ya pasa solo al mes nuevo.
 - No usa service worker: la app ya está en el móvil y funciona sin conexión.
 
 Enlace fijo de descarga:
@@ -168,11 +173,11 @@ también en `.github/workflows/apk.yml` (es el que usa GitHub).
 
 **Cómo se fabrica:** `android-app/preparar.py` copia la web a `www/` (sin `sw.js` ni `tests/`) y
 anota el número de compilación en `apk-version.json`; `npx cap add android` crea el proyecto;
-`android-app/parchear.py` añade el código nativo de las actualizaciones (`android-app/nativo/`), el
-icono, la pantalla de carga, el color de la barra de estado, la versión y la firma (versión
+`android-app/parchear.py` añade el código nativo de las actualizaciones y del widget (`android-app/nativo/`),
+el diseño del widget, el icono, la pantalla de carga, el color de la barra de estado, la versión y la firma (versión
 «release», con la misma llave). `apk.yml` calcula una huella de la parte nativa: si la versión nueva
 tiene la misma, a la app instalada le basta con `web.zip`. El código propio de la app para Android
-está en `js/ui/native.js` y `js/ui/update.js`: en el navegador no hace nada (salvo «Buscar
+está en `js/ui/native.js`, `js/ui/update.js` y `js/ui/widget.js`: en el navegador no hace nada (salvo «Buscar
 actualizaciones», que allí recarga los archivos nuevos).
 
 ## Pruebas
@@ -210,6 +215,7 @@ js/ui/                Pantallas (una por archivo) y piezas comunes (dom.js, stor
   sync.js               Sincronización: red, claves y pantalla
   native.js             App de Android: Compartir, botón atrás y puente con el actualizador
   update.js             Actualizaciones (app de Android y «Buscar actualizaciones» en la web)
+  widget.js             Widget de Android: balance del mes y botones − / +
 android-app/          Envoltorio de Android (Capacitor), actualizador nativo (nativo/) y apk.yml
 servidor-sync/        Worker de Cloudflare opcional, solo para la sincronización
 tests/                Pruebas (index.html para el navegador, run.mjs para Node)

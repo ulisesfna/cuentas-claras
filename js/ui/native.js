@@ -8,6 +8,7 @@ const P = NATIVE ? {
   fs: Cap.registerPlugin('Filesystem'),
   share: Cap.registerPlugin('Share'),
   upd: Cap.registerPlugin('Actualizar'), // android-app/nativo/ActualizarPlugin.java
+  widget: Cap.registerPlugin('Widget'), // android-app/nativo/WidgetPlugin.java
 } : null;
 export const APK_NAME = 'CuentasClaras.apk';
 
@@ -44,6 +45,18 @@ export const onVisibility = (f) => visListeners.push(f);
 // Botón «atrás» de Android: `handler` devuelve true si ha cerrado algo; si no, la app se minimiza.
 export function onBackButton(handler) {
   if (NATIVE) P.app.addListener('backButton', () => { if (!handler()) P.app.minimizeApp(); });
+}
+
+// Widget de la pantalla de inicio (android-app/nativo/BalanceWidget.java). Un APK sin el widget
+// rechaza las llamadas: se ignora.
+const quiet = (f) => { try { return Promise.resolve(f()).catch(() => null); } catch (e) { return Promise.resolve(null); } };
+/** Lo que muestra el widget: { actual: { titulo, importe, signo }, siguiente: { desde, … } } */
+export const updateWidget = (data) => (NATIVE ? quiet(() => P.widget.actualizar(data)) : Promise.resolve(null));
+/** Botón del widget con el que se ha abierto la app: 'gasto', 'ingreso' o null */
+export const widgetAction = () => (NATIVE ? quiet(() => P.widget.consumirAccion()).then((r) => (r && r.accion) || null) : Promise.resolve(null));
+/** Botón del widget tocado con la app ya abierta */
+export function onWidgetAction(f) {
+  if (NATIVE) quiet(() => P.widget.addListener('accion', (r) => f(r && r.accion)));
 }
 
 // ---------------------------------------------------------------------------

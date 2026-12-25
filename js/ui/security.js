@@ -8,6 +8,8 @@ import { $, $$, confirmDialog, icon, openSheet, shake, toast } from './dom.js';
 import { cryptoOK, S, save, saveChain, setReadOnly, setS, setVault, STORAGE_KEY, vault } from './store.js';
 import { refreshAll } from './screen.js';
 import { auto, writeAutoBackup } from './backup.js';
+import { NATIVE } from './native.js';
+import { setWidgetShowsBalance, widgetShowsBalance } from './widget.js';
 
 function mountPinPad(container, { title, subtitle = '', onComplete }) {
   let pin = '';
@@ -187,7 +189,9 @@ export function openSecurity() {
       ${mode !== 'off' ? `<label class="switch-row"><span><b>Bloqueo automático</b><small>Pide el código si la app pasa más de 1 minuto en segundo plano.</small></span>
         <input type="checkbox" class="switch" data-auto ${S.settings.autoLock ? 'checked' : ''}></label>` : ''}
       ${mode === 'enc' && lt === 'pin' ? '<p class="tip mt">⚠ Un PIN de 4 dígitos solo tiene 10.000 combinaciones. Frena a quien coja el móvil, pero alguien que copie los datos del navegador podría probarlas todas en poco tiempo. Para una protección real, usa una contraseña larga.</p>' : ''}
-      ${mode !== 'off' ? '<p class="tip mt">⚠ Si olvidas el código no hay forma de recuperar los datos. Guarda una copia de seguridad.</p>' : ''}`;
+      ${mode !== 'off' ? '<p class="tip mt">⚠ Si olvidas el código no hay forma de recuperar los datos. Guarda una copia de seguridad.</p>' : ''}
+      ${NATIVE ? `<label class="switch-row"><span><b>Saldo visible en el widget</b><small>El widget de la pantalla de inicio muestra el balance del mes. Si lo desactivas, verás «••••» (los botones − y + siguen funcionando). Con código, viene desactivado.</small></span>
+        <input type="checkbox" class="switch" data-widget ${widgetShowsBalance() ? 'checked' : ''}></label>` : ''}`;
   };
   const ask = (lock, title, subtitle, isNew, cb) => {
     sh.body.innerHTML = '<div class="pin-host"></div>';
@@ -240,6 +244,7 @@ export function openSecurity() {
   });
   sh.body.addEventListener('change', (e) => {
     if (e.target.matches('[data-auto]')) { S.settings.autoLock = e.target.checked; save(); }
+    if (e.target.matches('[data-widget]')) setWidgetShowsBalance(e.target.checked);
   });
   sh.onKey = (e) => (pad ? pad.key(e) : false);
   home();
