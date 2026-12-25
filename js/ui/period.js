@@ -26,7 +26,7 @@ export function openPeriodSheet() {
       <button class="btn" data-goday>Ver día</button>
     </div>
     <button class="btn btn-primary btn-block" data-today>Volver a hoy</button>`;
-  const apply = () => { save(); closeSheet(); render(); };
+  const apply = () => { save('view'); closeSheet(); render(); };
   sh.body.addEventListener('click', (e) => {
     const t = e.target.closest('[data-type]');
     if (t) {

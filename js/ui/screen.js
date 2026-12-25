@@ -40,7 +40,7 @@ export function render() {
 export function shiftPeriod(dir) {
   if (S.view.type === 'all') return;
   shiftView(S.view, dir, S.settings);
-  save();
+  save('view');
   render();
   if (!reducedMotion()) {
     const anim = (el) => el && el.animate && el.animate(

@@ -1,13 +1,13 @@
 // Importar extractos del banco (CSV) con mapeo de columnas y reglas de categorización.
 import { esc, uid } from '../core/util.js';
 import { fmt, shortDate } from '../core/format.js';
-import { getCategory, sortedCats } from '../core/ledger.js';
+import { accCur, getAccount, getCategory, sortedCats } from '../core/ledger.js';
 import {
   buildRows, decodeBytes, detectDelimiter, detectHeaderRow, guessMapping, headerSignature, parseCSV, prepareImport,
 } from '../core/csv.js';
 import { matchRule, suggestKeyword } from '../core/rules.js';
 import { $, $$, catIcon, closeSheet, confirmDialog, icon, openSheet, pickFile, shake, toast } from './dom.js';
-import { S, save } from './store.js';
+import { S, save, upsert } from './store.js';
 import { refreshAll } from './screen.js';
 
 const DELIMS = { ';': 'punto y coma', ',': 'coma', '\t': 'tabulador', '|': 'barra vertical' };
@@ -16,7 +16,7 @@ export function openCsvImport() {
   const sh = openSheet({ title: 'Importar del banco', cls: 'sheet-tall sheet-wide' });
   const st = {
     step: 'file', fileName: '', delim: ';', rows: [], map: null, profileUsed: false,
-    accountId: S.view.account !== 'all' ? S.view.account : (S.settings.lastAccount || S.accounts[0].id),
+    accountId: (getAccount(S, S.view.account) || getAccount(S, S.settings.lastAccount) || S.accounts[0]).id,
     prepared: [], defExp: (sortedCats(S, 'expense')[0] || {}).id || '', defInc: (sortedCats(S, 'income')[0] || {}).id || '',
   };
   const accOptions = (sel) => S.accounts.map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.icon)} ${esc(a.name)}</option>`).join('');
@@ -74,7 +74,7 @@ export function openCsvImport() {
       <h4 class="sub-h">Así se leerán</h4>
       <div class="list">${preview.map((r) => `<div class="list-row"><span class="grow"><span class="t">${esc(r.desc || '(sin concepto)')}</span>
         <span class="s">${r.error ? `<span class="expense">⚠ ${esc(r.error)}</span>` : esc(shortDate(r.date))}</span></span>
-        ${isFinite(r.amount) ? `<span class="amt ${r.amount < 0 ? 'expense' : 'income'}">${r.amount < 0 ? '−' : '+'}${fmt(Math.abs(r.amount))}</span>` : ''}</div>`).join('') || '<p class="muted">No hay filas de datos.</p>'}</div>
+        ${isFinite(r.amount) ? `<span class="amt ${r.amount < 0 ? 'expense' : 'income'}">${r.amount < 0 ? '−' : '+'}${fmt(Math.abs(r.amount), accCur(S, st.accountId))}</span>` : ''}</div>`).join('') || '<p class="muted">No hay filas de datos.</p>'}</div>
       <div class="form-actions"><button class="btn" data-back-file>Otro archivo</button><span class="grow"></span><button class="btn btn-primary" data-to-review>Revisar movimientos ${icon('chevR')}</button></div>`;
   };
 
@@ -120,7 +120,7 @@ export function openCsvImport() {
         return `<div class="imp-row${r.include ? '' : ' off'}">
           <input type="checkbox" data-inc="${i}" ${r.include ? 'checked' : ''} aria-label="Importar ${esc(r.desc)}">
           <span class="grow"><span class="t">${esc(r.desc || '(sin concepto)')}</span><span class="s">${esc(shortDate(r.date))} ${badges}</span></span>
-          <span class="amt ${r.type}">${r.type === 'expense' ? '−' : '+'}${fmt(r.abs)}</span>
+          <span class="amt ${r.type}">${r.type === 'expense' ? '−' : '+'}${fmt(r.abs, accCur(S, st.accountId))}</span>
           <select data-cat="${i}" aria-label="Categoría">${catOptions(r.type, r.categoryId, `Por defecto: ${getCategory(S, r.type === 'expense' ? st.defExp : st.defInc).name}`)}</select>
           <button class="icon-btn sm" data-rule="${i}" title="Crear una regla a partir de este concepto" aria-label="Crear regla desde ${esc(r.desc)}">${icon('wand')}</button>
         </div>`;
@@ -298,7 +298,7 @@ export function openRuleForm(rule, init = {}) {
       if (!r.pattern) { shake($('[data-pattern]', sh.body)); toast('Escribe el texto a buscar'); return; }
       if (!r.categoryId) { toast('Elige una categoría'); return; }
       if (!Array.isArray(S.rules)) S.rules = [];
-      if (isNew) S.rules.unshift(r); else Object.assign(rule, r); // las nuevas, primero: suelen ser más concretas
+      if (isNew) S.rules.unshift(r); else upsert('rules', r); // las nuevas, primero: suelen ser más concretas
       save();
       closeSheet();
       refreshAll();

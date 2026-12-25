@@ -1,6 +1,6 @@
 // Constantes y datos por defecto.
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 export const SCHEMA_VERSION = 3;
 export const LOCALE = 'es-ES';
 export const KDF_ITERATIONS = 600000; // PBKDF2-SHA-256, recomendación OWASP

@@ -6,6 +6,7 @@
 import { decryptWithKey, isEnvelope, b64 } from './core/crypto.js';
 import { migrate } from './core/model.js';
 import { generateRecurring } from './core/recurring.js';
+import { periodISO } from './core/periods.js';
 import { todayISO } from './core/util.js';
 import { $, $$, closeSheet, icon, stack, toast } from './ui/dom.js';
 import { META, readStored, S, save, saveMeta, setS, STORAGE_KEY, vault } from './ui/store.js';
@@ -108,7 +109,7 @@ function bind() {
     const b = e.target.closest('[data-mode]');
     if (!b) return;
     S.settings.listMode = b.dataset.mode;
-    save();
+    save('view');
     render();
   });
   $('#txList').addEventListener('click', (e) => {
@@ -139,10 +140,25 @@ function bind() {
     else if (e.key === '?') { e.preventDefault(); openHelp(); }
   });
 
+  // La app puede seguir abierta días (en Android queda en segundo plano): al cambiar de día, si se
+  // estaba viendo el período de hoy se pasa al nuevo, y se apuntan los recurrentes que toquen.
+  let day = todayISO();
+  const checkDay = () => {
+    const now = todayISO();
+    if (!S || now === day) return;
+    const { from, to } = periodISO(S.view, S.settings);
+    if (S.view.type !== 'range' && (!from || (day >= from && day <= to))) S.view.anchor = now;
+    day = now;
+    save(generateRecurring(S) ? 'user' : 'view');
+    refreshAll();
+  };
+  setInterval(checkDay, 60000);
+
   let hiddenAt = 0;
   onVisibility((visible) => {
     if (!S) return;
     if (!visible) { hiddenAt = Date.now(); return; }
+    checkDay();
     if (generateRecurring(S)) { save(); refreshAll(); }
     if (hasCode() && S.settings.autoLock && hiddenAt && Date.now() - hiddenAt > 60000) showLock();
   });

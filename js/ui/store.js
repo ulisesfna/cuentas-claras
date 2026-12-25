@@ -15,9 +15,18 @@ export let vault = null; // { key, salt, iter, lock } mientras los datos están 
 export function setVault(v) { vault = v; }
 export let readOnly = false; // datos de una versión más nueva: no se sobrescriben
 export function setReadOnly(v) { readOnly = v; }
-// La copia automática y la sincronización se apuntan aquí para enterarse de cada guardado.
+// Guarda en la lista `list` un elemento editado en un formulario: lo busca por su identificador, porque
+// al sincronizar las listas se sustituyen y la referencia que tenía el formulario ya no vale.
+export function upsert(list, item) {
+  const cur = S[list].find((x) => x.id === item.id);
+  if (cur) return Object.assign(cur, item);
+  S[list].push(item);
+  return item;
+}
+// La copia automática, la sincronización y el widget se apuntan aquí para enterarse de cada guardado.
+// Reciben el origen: 'user' (cambio tuyo) o 'sync' (recibido de otro dispositivo).
 export const saveListeners = new Set();
-const notifySaved = () => saveListeners.forEach((f) => { try { f(); } catch (e) { /* un oyente no frena a los demás */ } });
+const notifySaved = (origin) => saveListeners.forEach((f) => { try { f(origin); } catch (e) { /* un oyente no frena a los demás */ } });
 
 export function readStored() {
   let raw = null;
@@ -48,17 +57,22 @@ function writeStorage(str) {
 // Con cifrado, cada guardado cifra de nuevo con un IV aleatorio; los guardados seguidos se agrupan.
 export let saveChain = Promise.resolve();
 let saveQueued = false;
-export function save() {
+let queuedOrigin = 'view';
+// `origin`: 'user', 'sync' o 'view' (solo cambió lo que se está viendo: período, cuenta, filtro…; no
+// son datos, así que no hay nada que sincronizar ni copiar).
+export function save(origin = 'user') {
   if (!S || readOnly) return;
-  if (!vault) { writeStorage(JSON.stringify(S)); notifySaved(); return; }
+  if (!vault) { writeStorage(JSON.stringify(S)); if (origin !== 'view') notifySaved(origin); return; }
+  if (origin === 'user' || queuedOrigin === 'view') queuedOrigin = origin;
   if (saveQueued) return;
   saveQueued = true;
   saveChain = saveChain.then(async () => {
     saveQueued = false;
+    const from = queuedOrigin;
+    queuedOrigin = 'view';
     const v = vault;
-    if (!v) { writeStorage(JSON.stringify(S)); return; }
-    writeStorage(JSON.stringify(await seal(v, S)));
-    notifySaved();
+    writeStorage(JSON.stringify(v ? await seal(v, S) : S));
+    if (from !== 'view') notifySaved(from);
   }).catch(() => toast('No se pudieron cifrar los datos al guardar.'));
 }
 

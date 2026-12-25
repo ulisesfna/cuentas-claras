@@ -1,10 +1,10 @@
 // Categorías: lista (orden, archivadas) y formulario (icono, color, presupuesto).
 import { BUDGET_WARN, CATEGORY_EMOJIS, COLORS } from '../core/constants.js';
-import { esc, parseNum, plain, round2, uid } from '../core/util.js';
+import { esc, parseMoney, plain, uid } from '../core/util.js';
 import { fmt } from '../core/format.js';
 import { sortedCats, txParts } from '../core/ledger.js';
 import { $, $$, catIcon, closeSheet, confirmDialog, icon, openSheet, shake, toast } from './dom.js';
-import { S, save, setS } from './store.js';
+import { S, save, upsert } from './store.js';
 import { refreshAll } from './screen.js';
 
 const usesCategory = (t, id) => t.type !== 'transfer' && txParts(t).some((p) => p.categoryId === id);
@@ -98,11 +98,11 @@ export function openCategoryForm(cat, type, onCreated) {
     if (e.target.closest('[data-save]')) {
       c.name = nameIn.value.trim();
       if (!c.name) { shake(nameIn); toast('Escribe un nombre'); return; }
-      c.budget = c.type === 'expense' ? Math.max(0, round2(parseNum($('[data-budget]', sh.body).value))) : 0;
+      c.budget = c.type === 'expense' ? Math.max(0, parseMoney($('[data-budget]', sh.body).value)) : 0;
       if (isNew) {
         c.order = S.categories.filter((x) => x.type === c.type).reduce((m, x) => Math.max(m, x.order), -1) + 1;
-        S.categories.push(c);
-      } else Object.assign(cat, c);
+      }
+      upsert('categories', c);
       save();
       closeSheet();
       refreshAll();
@@ -110,12 +110,12 @@ export function openCategoryForm(cat, type, onCreated) {
       return;
     }
     if (e.target.closest('[data-archive]')) {
-      cat.archived = !cat.archived;
-      if (!cat.archived) cat.order = sortedCats(S, cat.type).length;
+      const cur = upsert('categories', { ...cat, archived: !cat.archived });
+      if (!cur.archived) cur.order = sortedCats(S, cur.type).length;
       save();
       closeSheet();
       refreshAll();
-      toast(cat.archived ? 'Categoría archivada' : 'Categoría restaurada');
+      toast(cur.archived ? 'Categoría archivada' : 'Categoría restaurada');
       return;
     }
     if (e.target.closest('[data-del]')) {
@@ -126,7 +126,6 @@ export function openCategoryForm(cat, type, onCreated) {
       S.recurring = S.recurring.filter((r) => !usesCategory(r.template, cat.id));
       S.rules = (S.rules || []).filter((r) => r.categoryId !== cat.id);
       S.categories = S.categories.filter((x) => x.id !== cat.id);
-      setS(S);
       save();
       closeSheet();
       refreshAll();

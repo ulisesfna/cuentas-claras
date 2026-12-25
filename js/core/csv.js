@@ -217,7 +217,7 @@ export function prepareImport(S, rows, accountId) {
     if (row.error) return { ...row, include: false };
     const type = row.amount < 0 ? 'expense' : 'income';
     const abs = Math.abs(row.amount);
-    const base = `${accountId}|${row.date}|${abs.toFixed(2)}|${type}|${squash(row.desc)}`;
+    const base = `${accountId}|${row.date}|${abs.toFixed(2)}|${type}|${squash(row.desc).slice(0, 180)}`; // al validar se admiten 300 caracteres
     const k = (occurrences.get(base) || 0) + 1;
     occurrences.set(base, k);
     const ref = `${base}#${k}`;

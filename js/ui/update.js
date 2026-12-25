@@ -130,16 +130,16 @@ async function checkWeb() {
   const cached = [];
   if (window.caches) for (const k of await caches.keys()) if (k.startsWith('cuentas-claras-')) cached.push(await caches.open(k));
   let changed = false;
-  for (const url of appFiles()) {
+  await Promise.all(appFiles().map(async (url) => {
     // Primero lo guardado: el service worker guarda la respuesta nueva en cuanto llega.
     const olds = [];
     for (const c of cached) { const r = await c.match(url); if (r) olds.push(await r.text()); }
     // cache: 'reload' también renueva la caché del navegador, así que al recargar llega lo nuevo.
     const res = await fetch(url, { cache: 'reload' });
-    if (!res.ok) continue;
+    if (!res.ok) return;
     const fresh = await res.text();
     if (olds.some((t) => t !== fresh)) changed = true;
-  }
+  }));
   if (reg && (reg.installing || reg.waiting)) changed = true;
   if (!changed) { toast(`Ya tienes la última versión (${APP_VERSION})`); return; }
   toast('Actualizando…', null, 5000);

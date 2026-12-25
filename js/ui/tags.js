@@ -49,7 +49,7 @@ export function mountTagInput(container, initial = []) {
 // Activa (o quita) el filtro por etiqueta de la pantalla principal.
 export function setTagFilter(tag) {
   S.view.tag = tag ? cleanTag(tag) : null;
-  save();
+  save('view');
   refreshAll();
 }
 

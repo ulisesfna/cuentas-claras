@@ -29,6 +29,7 @@ const CFG_KEY = 'cuentas-claras:sync'; // ajustes de este dispositivo (no viajan
 const ACCOUNT_SALT = 'cuentas-claras/cuenta/v1';
 const ITER = 600000;
 const MIN_PASS = 10;
+const TIMEOUT = 45000; // una petición colgada no debe dejar la sincronización parada
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -37,7 +38,7 @@ let cfg = {};
 try { cfg = JSON.parse(localStorage.getItem(CFG_KEY)) || {}; } catch (e) { cfg = {}; }
 let status = { state: cfg.enabled ? 'idle' : 'off', error: null };
 const listeners = new Set();
-let busy = false, again = false, timer = 0, changeSeq = 0, applying = false;
+let busy = false, again = false, timer = 0, changeSeq = 0;
 
 function writeCfg(patch) {
   cfg = { ...cfg, ...patch };
@@ -59,13 +60,15 @@ class NeedsUpdate extends Error {}
 // ---------------------------------------------------------------------------
 async function api(path, body, { allow = [], base = serverUrl() } = {}) {
   if (!base) throw new Error('Falta la dirección de tu servidor (Menú → Sincronización).');
-  let r;
+  let r, text;
+  const abort = new AbortController();
+  const limit = setTimeout(() => abort.abort(), TIMEOUT);
   try {
-    r = await fetch(base + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+    r = await fetch(base + path, { signal: abort.signal, ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    text = await r.text();
   } catch (e) {
     throw new Error('No se puede conectar con el servidor. Revisa la conexión a internet.');
-  }
-  const text = await r.text();
+  } finally { clearTimeout(limit); }
   let j = null;
   try { j = JSON.parse(text); } catch (e) { /* no es JSON */ }
   if (!j) throw new Error('Esa dirección no responde como tu servidor de sincronización.');
@@ -125,18 +128,15 @@ function localPayload() {
 // Aplicar cambios recibidos
 // ---------------------------------------------------------------------------
 function applyPayload(p) {
-  applying = true;
-  try {
-    S.accounts = p.accounts;
-    S.categories = p.categories;
-    S.transactions = p.transactions;
-    S.recurring = p.recurring;
-    S.rules = p.rules;
-    S.rates = p.rates;
-    Object.assign(S.settings, p.settings);
-    generateRecurring(S);
-    save();
-  } finally { applying = false; }
+  S.accounts = p.accounts;
+  S.categories = p.categories;
+  S.transactions = p.transactions;
+  S.recurring = p.recurring;
+  S.rules = p.rules;
+  S.rates = p.rates;
+  Object.assign(S.settings, p.settings);
+  generateRecurring(S);
+  save('sync');
   refreshAll();
 }
 // Primera sincronización de este dispositivo (o tras restaurar una copia o borrar los datos):
@@ -146,8 +146,9 @@ function adoptOrCombine(remote) {
   if (!S.transactions.length) { applyPayload(remote); return; }
   const full = validateImport(payloadState(remote, SCHEMA_VERSION)).data;
   const { data } = mergeData(S, full);
-  applying = true;
-  try { setS(data); generateRecurring(S); save(); } finally { applying = false; }
+  setS(data);
+  generateRecurring(S);
+  save('sync');
   refreshAll();
 }
 
@@ -219,11 +220,13 @@ export async function connect() {
   if (!cryptoOK) { toast('Este navegador no permite cifrar aquí (hace falta abrir la app por https).'); return false; }
   if (!serverUrl()) { toast('Escribe primero la dirección de tu servidor'); return false; }
   const reconnecting = !!cfg.everSynced; // este dispositivo ya se sincronizaba: lo normal es que la copia exista
+  const before = status.state === 'syncing' ? { state: 'idle', error: null } : { ...status };
+  const cancel = () => { setStatus(before.state, before.error); return false; }; // todo queda como estaba
   let error = '';
   for (;;) {
     const pass = await promptSecret(`${error ? error + ' ' : ''}Es la misma en todos tus dispositivos. No se guarda en ningún sitio: si la olvidas, tus datos siguen en cada dispositivo, pero tendrás que crear otra.`,
       { title: 'Contraseña de sincronización', ok: 'Conectar' });
-    if (pass == null) return false;
+    if (pass == null) return cancel();
     if (pass.length < MIN_PASS) { error = `Usa al menos ${MIN_PASS} caracteres; mejor una frase de varias palabras.`; continue; }
     setStatus('syncing');
     try {
@@ -241,7 +244,7 @@ export async function connect() {
           ? '⚠ No hay ninguna copia con esa contraseña. Como este dispositivo ya se sincronizaba, seguramente es una errata: pulsa Cancelar y vuelve a escribirla. Solo si de verdad quieres empezar una copia nueva y separada, escríbela otra vez.'
           : 'Todavía no hay datos con esa contraseña: se creará tu copia en el servidor. Escríbela otra vez para confirmarla.',
         { title: reconnecting ? '¿Copia nueva?' : 'Confirma la contraseña', ok: 'Crear' });
-        if (repeat == null) return false;
+        if (repeat == null) return cancel();
         if (repeat !== pass) { error = 'Las dos contraseñas no coinciden.'; continue; }
         setStatus('syncing');
         salt = crypto.getRandomValues(new Uint8Array(16));
@@ -279,8 +282,8 @@ export async function forgetSyncBase() {
 }
 
 export function initSync() {
-  saveListeners.add(() => {
-    if (applying) return;
+  saveListeners.add((origin) => {
+    if (origin === 'sync') return;
     changeSeq++;
     if (!cfg.enabled) return;
     if (!cfg.dirty) writeCfg({ dirty: true });
@@ -363,7 +366,7 @@ export function openSync() {
     const b = e.target.closest('[data-s]');
     if (!b) return;
     const a = b.dataset.s;
-    if (a === 'connect') { if (cfg.enabled) await disconnectSecretsOnly(); await connect(); draw(); }
+    if (a === 'connect') { await connect(); draw(); }
     else if (a === 'now') await syncNow();
     else if (a === 'off') {
       if (!(await confirmDialog('Este dispositivo dejará de sincronizarse. Tus datos se quedan aquí y en el servidor. ¿Continuar?', { ok: 'Desconectar' }))) return;
@@ -377,9 +380,4 @@ export function openSync() {
       catch (err) { out.textContent = `✗ ${err.message}`; }
     }
   });
-}
-// Para volver a escribir la contraseña sin perder la configuración del servidor.
-async function disconnectSecretsOnly() {
-  await Promise.all(['sync.key', 'sync.auth'].map((k) => idbDel(k).catch(() => {})));
-  writeCfg({ enabled: false });
 }

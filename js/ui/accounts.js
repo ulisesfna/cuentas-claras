@@ -1,10 +1,10 @@
 // Cuentas (tipos, patrimonio neto), selector de cuenta visible y monedas.
 import { ACCOUNT_EMOJIS, ACCOUNT_KINDS, CURRENCIES, GROUPS, isDebt, kindOf } from '../core/constants.js';
-import { dayOrNull, esc, parseNum, plain, plainRate, round2, uid } from '../core/util.js';
+import { dayOrNull, esc, parseMoney, parseNum, plain, plainRate, round2, uid } from '../core/util.js';
 import { curName, fmt, signCls } from '../core/format.js';
 import { accountBalance, netWorth, rateOf, totalBalance } from '../core/ledger.js';
 import { $, $$, closeSheet, confirmDialog, icon, openSheet, shake, toast } from './dom.js';
-import { S, save } from './store.js';
+import { S, save, upsert } from './store.js';
 import { accountNote, kindLabel, refreshAll, render } from './screen.js';
 
 export function currencyOptions(sel, exclude = []) {
@@ -32,7 +32,7 @@ export function openAccountSwitch() {
     <button class="btn btn-block" data-manage>${icon('wallet')} Gestionar cuentas</button>`;
   sh.body.addEventListener('click', (e) => {
     const r = e.target.closest('[data-acc]');
-    if (r) { S.view.account = r.dataset.acc; save(); closeSheet(); render(); return; }
+    if (r) { S.view.account = r.dataset.acc; save('view'); closeSheet(); render(); return; }
     if (e.target.closest('[data-manage]')) closeSheet(openAccounts);
   });
 }
@@ -132,11 +132,11 @@ export function openAccountForm(acc) {
       a.name = $('[data-name]', sh.body).value.trim();
       if (!a.name) { shake($('[data-name]', sh.body)); toast('Escribe un nombre'); return; }
       a.currency = curSel.value;
-      const shown = round2(parseNum($('[data-initial]', sh.body).value));
+      const shown = parseMoney($('[data-initial]', sh.body).value);
       a.initial = isDebt(a) ? -shown : shown;
       a.includeInTotal = $('[data-incl]', sh.body).checked;
       if (a.kind === 'credit') {
-        a.limit = Math.max(0, round2(parseNum($('[data-limit]', sh.body).value)));
+        a.limit = Math.max(0, parseMoney($('[data-limit]', sh.body).value));
         a.closingDay = dayOrNull(Number($('[data-closeday]', sh.body).value));
         a.paymentDay = dayOrNull(Number($('[data-payday]', sh.body).value));
       } else { a.limit = 0; a.closingDay = null; a.paymentDay = null; }
@@ -145,7 +145,7 @@ export function openAccountForm(acc) {
         if (r > 0) S.rates[a.currency] = r;
         else { shake($('[data-rate]', sh.body)); toast('Indica el tipo de cambio'); return; }
       }
-      if (isNew) S.accounts.push(a); else Object.assign(acc, a);
+      upsert('accounts', a);
       save();
       closeSheet();
       refreshAll();

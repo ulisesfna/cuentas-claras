@@ -1,6 +1,6 @@
 // Presupuestos: total mensual y por categoría.
 import { BUDGET_WARN } from '../core/constants.js';
-import { esc, parseNum, plain, round2, todayISO } from '../core/util.js';
+import { esc, parseMoney, plain, todayISO } from '../core/util.js';
 import { fmt } from '../core/format.js';
 import { periodLabel } from '../core/periods.js';
 import { computeView, sortedCats } from '../core/ledger.js';
@@ -64,9 +64,9 @@ export function openBudget() {
       S.settings.budgetEnabled = e.target.checked;
       if (e.target.checked && !(monthlyBudget(S) > 0)) setTimeout(() => $('[data-amt]', sh.body).focus(), 50);
     }
-    if (e.target.matches('[data-amt]')) S.settings.budget = Math.max(0, round2(parseNum(e.target.value)));
+    if (e.target.matches('[data-amt]')) S.settings.budget = Math.max(0, parseMoney(e.target.value));
     const cb = e.target.dataset.catBudget;
-    if (cb) { const c = S.categories.find((x) => x.id === cb); if (c) c.budget = Math.max(0, round2(parseNum(e.target.value))); }
+    if (cb) { const c = S.categories.find((x) => x.id === cb); if (c) c.budget = Math.max(0, parseMoney(e.target.value)); }
     save();
     render();
     stack.forEach((s) => s !== sh && s.refresh && s.refresh());

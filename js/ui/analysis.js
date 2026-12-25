@@ -64,7 +64,9 @@ export function openAnalysis() {
     const budget = !tag && monthlyBudget(S) > 0 ? convert(S, monthlyBudget(S), S.settings.currency, cur) : 0;
 
     // Medias de los meses cerrados (el mes en curso está incompleto).
-    const closed = buckets.filter((b) => !b.current);
+    // Los meses anteriores a tu primer movimiento no cuentan: bajarían la media.
+    const first = S.transactions.reduce((m, t) => (!m || t.date < m ? t.date : m), '');
+    const closed = buckets.filter((b) => !b.current && first && b.d.to >= first);
     const avg = (f) => (closed.length ? closed.reduce((s, b) => s + f(b.d), 0) / closed.length : 0);
     const avgIn = avg((d) => d.income), avgOut = avg((d) => d.expense);
     const rate = avgIn > 0 ? ((avgIn - avgOut) / avgIn) * 100 : null;
@@ -101,7 +103,7 @@ export function openAnalysis() {
         <h3>Ingresos y gastos por mes</h3>
         <div class="legend"><span><i class="sw in"></i>Ingresos</span><span><i class="sw out"></i>Gastos</span></div>
         <div class="chart-box" data-chart></div>
-        <p class="muted small">${closed.length ? `Media de los ${closed.length} meses cerrados: ingresos <b>${fmt(avgIn, cur)}</b>, gastos <b>${fmt(avgOut, cur)}</b>${rate != null ? `, ahorro <b>${fmt(avgIn - avgOut, cur)}</b> (${Math.round(rate)} % de los ingresos)` : ''}.` : ''} El mes en curso (*) aún no ha terminado.</p>
+        <p class="muted small">${closed.length ? `Media ${closed.length === 1 ? 'del último mes cerrado' : `de los ${closed.length} meses cerrados`}: ingresos <b>${fmt(avgIn, cur)}</b>, gastos <b>${fmt(avgOut, cur)}</b>${rate != null ? `, ahorro <b>${fmt(avgIn - avgOut, cur)}</b> (${Math.round(rate)} % de los ingresos)` : ''}.` : ''} El mes en curso (*) aún no ha terminado.</p>
         <details class="table-view"><summary>Ver como tabla</summary>
           <table><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Balance</th></tr></thead><tbody>
           ${buckets.map((b) => `<tr><td>${esc(cap(dfMonth.format(b.from)))}${b.current ? ' *' : ''}</td><td>${fmt(b.d.income, cur)}</td><td>${fmt(b.d.expense, cur)}</td><td class="${signCls(b.d.income - b.d.expense)}">${fmtSigned(b.d.income - b.d.expense, cur)}</td></tr>`).join('')}
@@ -110,7 +112,7 @@ export function openAnalysis() {
 
       <section class="an-card">
         <h3>Este mes frente al anterior</h3>
-        <p class="muted small">Del día 1 al ${elapsed} de cada mes, para comparar lo mismo.</p>
+        <p class="muted small">${elapsed === 1 ? 'Solo el primer día' : `Los primeros ${elapsed} días`} de cada mes, para comparar lo mismo.</p>
         <div class="tiles">
           <div class="tile"><span>Gastos</span><b>${fmt(now.expense, cur)}</b>${deltaHTML(now.expense, prevSame.expense, false, cur)}</div>
           <div class="tile"><span>Ingresos</span><b>${fmt(now.income, cur)}</b>${deltaHTML(now.income, prevSame.income, true, cur)}</div>
@@ -141,7 +143,7 @@ export function openAnalysis() {
             return `<path d="${colPath(i * (bw + gap), h - bh, bw, bh)}" fill="${buckets[i].current ? esc(c.cat.color) : 'var(--viz-muted)'}"><title>${esc(cap(dfMonth.format(buckets[i].from)))}: ${esc(fmt(v, cur))}</title></path>`;
           }).join('');
           const baseline = `<line x1="0" x2="${c.series.length * (bw + gap) - gap}" y1="${h - 0.5}" y2="${h - 0.5}" class="spark-base"/>`;
-          const closedVals = c.series.slice(0, -1);
+          const closedVals = c.series.slice(buckets.length - 1 - closed.length, -1);
           const avgC = closedVals.length ? closedVals.reduce((s, v) => s + v, 0) / closedVals.length : 0;
           return `<div class="list-row evo-row">${catIcon(c.cat)}<span class="grow"><span class="t">${esc(c.cat.name)}</span>
             <span class="s">Media ${fmt(avgC, cur)}/mes · este mes ${fmt(c.series[c.series.length - 1], cur)}</span></span>

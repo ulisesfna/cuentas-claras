@@ -9,6 +9,8 @@
 //   · borrado en un lado y modificado en el otro → se conserva el modificado (no perder datos).
 // Sin base (primera vez o base perdida) solo se suman cosas: nunca se borra nada.
 import { DEFAULT_SETTINGS } from './constants.js';
+import { round2 } from './util.js';
+import { occurrenceDate, occurrenceId } from './recurring.js';
 
 // Ajustes que viajan entre dispositivos. El resto (tema, código de bloqueo, vista…) es de cada dispositivo.
 export const SYNCED_SETTINGS = ['currency', 'weekStart', 'monthStart', 'carryOver', 'budgetEnabled', 'budget', 'csvProfiles'];
@@ -84,17 +86,73 @@ export function mergeRecord(b, l, r) {
   }
   return out;
 }
-export function mergeById(B, L, R) {
+// `fix(v, l, r)` puede retocar el resultado de los elementos que están en los dos lados.
+export function mergeById(B, L, R, fix = null) {
   const map = (list) => new Map((list || []).map((x) => [x.id, x]));
   const bm = map(B), lm = map(L), rm = map(R);
   const ids = [...new Set([...(L || []).map((x) => x.id), ...(R || []).map((x) => x.id)])];
-  return ids.map((id) => mergeValue(bm.get(id), lm.get(id), rm.get(id))).filter((x) => x !== undefined);
+  return ids.map((id) => {
+    const l = lm.get(id), r = rm.get(id);
+    const v = mergeValue(bm.get(id), l, r);
+    return fix && l && r ? fix(v, l, r) : v;
+  }).filter((x) => x !== undefined);
+}
+
+// Campos de un movimiento que dependen unos de otros: al mezclarlos por separado podrían no cuadrar
+// (un importe nuevo con la división antigua, una transferencia a la misma cuenta…).
+const MONEY = ['type', 'amount', 'accountId', 'toAccountId', 'toAmount', 'categoryId', 'splits'];
+const pick = (t, keys) => canon(Object.fromEntries(keys.map((k) => [k, t[k]])));
+function coherent(v, l, r) {
+  if (l.type !== r.type) return false;
+  if (v.type === 'transfer') return v.accountId !== v.toAccountId && [l, r, v].every((t) => t.amount === t.toAmount);
+  if (!Array.isArray(v.splits)) return true;
+  return Math.abs(round2(v.splits.reduce((s, p) => s + p.amount, 0)) - v.amount) < 0.005 && v.splits.some((p) => p.categoryId === v.categoryId);
+}
+// Si la mezcla no cuadra, esos campos se toman en bloque de este dispositivo.
+function fixMove(v, l, r) {
+  if (v === l || v === r) return v;
+  const m = pick(v, MONEY);
+  if (m === pick(l, MONEY) || m === pick(r, MONEY) || coherent(v, l, r)) return v;
+  const out = { ...v };
+  for (const k of MONEY) if (l[k] === undefined) delete out[k]; else out[k] = l[k];
+  return out;
+}
+
+// Los recibos de los recurrentes los crea cada dispositivo por su cuenta con el mismo identificador.
+// Uno recién generado, sin tocar, no es un cambio del usuario: no puede pisar la edición del otro
+// dispositivo ni resucitar lo que allí se borró.
+const TEMPLATE = [...MONEY, 'note', 'tags'];
+function untouched(t, rules) {
+  const r = t && t.recurringId ? rules.get(t.recurringId) : null;
+  return !!r && t.id === occurrenceId(r, t.date) && pick(t, TEMPLATE) === pick(r.template, TEMPLATE);
+}
+function mergeTransactions(base, local, remote) {
+  const rulesOf = (p) => new Map(((p && p.recurring) || []).map((r) => [r.id, r]));
+  const br = rulesOf(base), lr = rulesOf(local), rr = rulesOf(remote);
+  const inBase = new Set(((base && base.transactions) || []).map((t) => t.id));
+  const lm = new Map(local.transactions.map((t) => [t.id, t])), rm = new Map(remote.transactions.map((t) => [t.id, t]));
+  // ¿El otro dispositivo ya pasó por esa fecha después de la última sincronización y no la tiene?
+  const removedIn = (rules, t) => {
+    const b = br.get(t.recurringId), o = rules.get(t.recurringId);
+    return !!b && !!o && occurrenceDate(b, b.n) <= t.date && occurrenceDate(o, o.n) > t.date;
+  };
+  const L = local.transactions.filter((t) => {
+    if (inBase.has(t.id) || !untouched(t, lr)) return true;
+    return rm.has(t.id) ? false : !removedIn(rr, t);
+  });
+  const R = remote.transactions.filter((t) => inBase.has(t.id) || lm.has(t.id) || !untouched(t, rr) || !removedIn(lr, t));
+  return mergeById(base ? base.transactions : null, L, R, fixMove);
 }
 
 // Fusiona las tres versiones. `base` puede ser null.
 export function merge3(base, local, remote) {
   const out = {};
-  for (const k of LISTS) out[k] = mergeById(base ? base[k] : null, local[k], remote[k]);
+  for (const k of ['accounts', 'categories', 'rules']) out[k] = mergeById(base ? base[k] : null, local[k], remote[k]);
+  out.transactions = mergeTransactions(base, local, remote);
+  out.recurring = mergeById(base ? base.recurring : null, local.recurring, remote.recurring, (v, l, r) => {
+    const template = fixMove(v.template, l.template, r.template);
+    return template === v.template ? v : { ...v, template };
+  });
   out.rates = mergeRecord(base ? base.rates : null, local.rates || {}, remote.rates || {});
   out.settings = mergeRecord(base ? base.settings : null, local.settings || {}, remote.settings || {});
   return repairRefs(out, [local, remote, base]);

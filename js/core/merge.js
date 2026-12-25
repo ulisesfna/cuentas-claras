@@ -9,8 +9,13 @@ export function mergeData(cur, inc) {
   const st = { accounts: 0, categories: 0, transactions: 0, recurring: 0, rules: 0, existing: 0, rates: 0, ratesSkipped: false };
   const same = (a, b) => norm(a).trim() === norm(b).trim();
   const accMap = new Map(), catMap = new Map();
+  // Por nombre solo se emparejan con cuentas que ya estaban, y cada una con una sola: dos cuentas
+  // de la copia que se llamen igual siguen siendo dos.
+  const free = new Set(out.accounts.map((a) => a.id));
+  inc.accounts.forEach((a) => free.delete(a.id));
   for (const a of inc.accounts) {
-    let m = out.accounts.find((x) => x.id === a.id) || out.accounts.find((x) => same(x.name, a.name) && x.currency === a.currency);
+    let m = out.accounts.find((x) => x.id === a.id) || out.accounts.find((x) => free.has(x.id) && same(x.name, a.name) && x.currency === a.currency);
+    if (m) free.delete(m.id);
     if (!m) { m = { ...a }; out.accounts.push(m); st.accounts++; }
     accMap.set(a.id, m.id);
   }

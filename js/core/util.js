@@ -42,6 +42,17 @@ export function parseNum(s) {
   const n = parseFloat(t);
   return isFinite(n) ? n : 0;
 }
+// Importe de dinero escrito por una persona. Como los importes solo tienen dos decimales, un punto
+// seguido de tres cifras es un separador de miles: «1.200» son mil doscientos. (En los tipos de
+// cambio no: ahí «1.085» es un decimal y se usa parseNum.)
+export function parseMoney(s) {
+  let t = String(s == null ? '' : s).replace(/[^\d.,-]/g, '');
+  const dot = t.lastIndexOf('.'), comma = t.lastIndexOf(',');
+  if (dot >= 0 && comma >= 0) t = dot > comma ? t.replace(/,/g, '') : t.replace(/\./g, '');
+  else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  else if (/^-?[1-9]\d{0,2}(,\d{3}){2,}$/.test(t)) t = t.replace(/,/g, '');
+  return round2(parseNum(t));
+}
 // Número "plano" con coma decimal, sin separador de miles (para el teclado y los campos).
 export const plain = (n) => round2(n || 0).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
 export const plainRate = (n) => String(+(+n).toFixed(6)).replace('.', ',');

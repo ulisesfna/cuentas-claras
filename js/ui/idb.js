@@ -6,10 +6,13 @@ function idb(mode, fn) {
     req.onupgradeneeded = () => req.result.createObjectStore('kv');
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
-      const tx = req.result.transaction('kv', mode);
-      const r = fn(tx.objectStore('kv'));
-      tx.oncomplete = () => { req.result.close(); resolve(r && r.result); };
-      tx.onerror = () => reject(tx.error);
+      try {
+        const tx = req.result.transaction('kv', mode);
+        const r = fn(tx.objectStore('kv'));
+        tx.oncomplete = () => { req.result.close(); resolve(r && r.result); };
+        // onabort: también cuando no queda espacio (si no, quien espera se quedaría esperando siempre)
+        tx.onerror = tx.onabort = () => { req.result.close(); reject(tx.error || new Error('No se pudo guardar en el dispositivo')); };
+      } catch (e) { req.result.close(); reject(e); }
     };
   });
 }

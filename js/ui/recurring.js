@@ -66,7 +66,7 @@ export function openRecurring() {
       generateRecurring(S);
     } else {
       if (!(await confirmDialog('¿Eliminar esta regla? Los movimientos ya creados se conservan.', { ok: 'Eliminar', danger: true }))) return;
-      S.recurring = S.recurring.filter((x) => x !== r);
+      S.recurring = S.recurring.filter((x) => x.id !== r.id);
     }
     save();
     refreshAll();

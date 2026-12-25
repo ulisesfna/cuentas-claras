@@ -1,6 +1,6 @@
 // Editor de movimientos (gasto / ingreso / transferencia), con etiquetas y división entre categorías.
 import { FREQ } from '../core/constants.js';
-import { esc, plain, round2, uid } from '../core/util.js';
+import { esc, parseMoney, plain, round2, uid } from '../core/util.js';
 import { fmt } from '../core/format.js';
 import { defaultTxDate } from '../core/periods.js';
 import { displayExpr, evalExpr, pressKey } from '../core/calc.js';
@@ -32,7 +32,15 @@ export function openTxSheet(opts = {}) {
     if (accs.length < 2) { toast('Necesitas al menos dos cuentas para transferir'); return; }
     if (!d.toAccountId || d.toAccountId === d.accountId) d.toAccountId = otherAcc(d.accountId);
   }
-  const rule = tx && tx.recurringId ? S.recurring.find((r) => r.id === tx.recurringId) : null;
+  // El movimiento y su regla se buscan cada vez por su identificador: si llega una sincronización con
+  // el editor abierto, las listas se sustituyen y `tx` deja de ser el que está guardado.
+  const liveTx = () => (tx ? S.transactions.find((t) => t.id === tx.id) || null : null);
+  const liveRule = () => (tx && tx.recurringId ? S.recurring.find((r) => r.id === tx.recurringId) : null);
+  const rule = liveRule();
+  // Lo que llega al destino de una transferencia. Al editar otra cosa (la nota, la fecha…) se conserva
+  // lo que llegó en su día, aunque el tipo de cambio sea ahora distinto.
+  const destAmount = (amount) => (tx && tx.type === 'transfer' && amount === tx.amount && d.accountId === tx.accountId && d.toAccountId === tx.toAccountId
+    ? tx.toAmount : round2(convert(S, amount, accCur(S, d.accountId), accCur(S, d.toAccountId))));
   const accOptions = accs.map((a) => `<option value="${a.id}">${esc(a.icon)} ${esc(a.name)}${a.currency !== S.settings.currency ? ` (${a.currency})` : ''}</option>`).join('');
 
   const sh = openSheet({
@@ -78,10 +86,10 @@ export function openTxSheet(opts = {}) {
     const cur = accCur(S, d.accountId);
     const val = evalExpr(d.expr);
     $('.amount-expr', root).innerHTML = `${esc(displayExpr(d.expr))}<span class="cur">${esc(cur)}</span>`;
-    let sub = /[+\-×÷]/.test(d.expr) ? '= ' + fmt(val, cur) : '';
+    let sub = /[+\-×÷]/.test(d.expr) ? (isFinite(val) ? '= ' + fmt(val, cur) : 'No se puede dividir entre cero') : '';
     if (d.type === 'transfer') {
       const tc = accCur(S, d.toAccountId);
-      if (tc !== cur) sub += (sub ? ' · ' : '') + `≈ ${fmt(convert(S, val, cur, tc), tc)} en destino`;
+      if (tc !== cur && isFinite(val)) sub += (sub ? ' · ' : '') + `≈ ${fmt(destAmount(val), tc)} en destino`;
     }
     $('.amount-sub', root).textContent = sub;
     // La tecla "=" se convierte en "Guardar" cuando no hay operación pendiente.
@@ -142,10 +150,11 @@ export function openTxSheet(opts = {}) {
     const amount = evalExpr(d.expr);
     if (!(amount > 0)) { shake($('.amount', root)); toast('Introduce un importe mayor que cero'); return; }
     if (!d.date) { toast('Elige una fecha'); return; }
+    if (!getAccount(S, d.accountId) || (d.type === 'transfer' && !getAccount(S, d.toAccountId))) { toast('Esa cuenta ya no existe: vuelve a abrir el movimiento'); return; }
     let rec;
     if (d.type === 'transfer') {
       if (d.accountId === d.toAccountId) { toast('Elige dos cuentas distintas'); return; }
-      rec = { type: 'transfer', amount, accountId: d.accountId, toAccountId: d.toAccountId, toAmount: round2(convert(S, amount, accCur(S, d.accountId), accCur(S, d.toAccountId))), categoryId: null };
+      rec = { type: 'transfer', amount, accountId: d.accountId, toAccountId: d.toAccountId, toAmount: destAmount(amount), categoryId: null };
     } else if (d.splits) {
       const sum = round2(d.splits.reduce((s, p) => s + p.amount, 0));
       if (Math.abs(sum - amount) > 0.005) {
@@ -162,10 +171,17 @@ export function openTxSheet(opts = {}) {
     rec.note = d.note.trim();
     rec.tags = tagInput.get();
     saved = true;
-    let savedTx = tx;
+    let savedTx;
+    let notifyBudget = true;
     if (tx) {
-      if (!rec.splits) delete tx.splits;
-      Object.assign(tx, rec, { date: d.date });
+      // Si se borró en otro dispositivo mientras lo editabas, se conserva con tus cambios.
+      savedTx = liveTx();
+      if (!savedTx) { savedTx = { ...tx }; S.transactions.push(savedTx); }
+      // Cambiar solo la nota o las etiquetas no repite el aviso del presupuesto.
+      notifyBudget = ['type', 'amount', 'accountId', 'categoryId'].some((k) => savedTx[k] !== rec[k]) || savedTx.date !== d.date
+        || JSON.stringify(savedTx.splits) !== JSON.stringify(rec.splits);
+      if (!rec.splits) delete savedTx.splits;
+      Object.assign(savedTx, rec, { date: d.date });
     } else {
       const full = { ...cloneTemplate(rec), id: uid(), date: d.date, createdAt: Date.now() };
       savedTx = full;
@@ -182,13 +198,13 @@ export function openTxSheet(opts = {}) {
     closeSheet();
     refreshAll();
     const done = tx ? 'Movimiento actualizado' : { expense: 'Gasto añadido', income: 'Ingreso añadido', transfer: 'Transferencia registrada' }[d.type];
-    const alert = budgetAlert(S, savedTx);
+    const alert = notifyBudget ? budgetAlert(S, savedTx) : '';
     toast(alert ? `${done}. ⚠️ ${alert}` : done, null, alert ? 6000 : 0);
   };
 
   const press = (k, fromKeypad) => {
     if (k === '=' && fromKeypad && !/[+\-×÷]/.test(d.expr)) { doSave(); return; }
-    if (k === '=' && !(evalExpr(d.expr) >= 0)) { toast('El resultado no puede ser negativo'); return; }
+    if (k === '=' && !(evalExpr(d.expr) >= 0)) { toast(isFinite(evalExpr(d.expr)) ? 'El resultado no puede ser negativo' : 'No se puede dividir entre cero'); return; }
     d.expr = pressKey(d.expr, k);
     upd();
   };
@@ -261,17 +277,17 @@ export function openTxSheet(opts = {}) {
   });
   const stopBtn = $('[data-stop]', root);
   if (stopBtn) stopBtn.addEventListener('click', () => {
-    rule.active = false;
-    save();
+    const r = liveRule();
+    if (r) { r.active = false; save(); }
     stopBtn.closest('.banner').textContent = 'Repetición detenida. Este y los movimientos anteriores se conservan.';
     toast('Repetición detenida');
   });
   const delBtn = $('[data-del]', sh.el);
   if (delBtn) delBtn.addEventListener('click', async () => {
     if (!(await confirmDialog('¿Eliminar este movimiento?', { ok: 'Eliminar', danger: true }))) return;
-    const idx = S.transactions.indexOf(tx);
-    if (idx < 0) return;
-    const [removed] = S.transactions.splice(idx, 1);
+    const removed = liveTx();
+    if (!removed) { closeSheet(); return; } // ya se había borrado en otro dispositivo
+    S.transactions.splice(S.transactions.indexOf(removed), 1);
     save();
     closeSheet();
     refreshAll();
@@ -326,8 +342,7 @@ export function openSplitSheet({ type, total, cur, parts, onDone }) {
   sh.body.addEventListener('input', (e) => {
     const i = e.target.dataset.amt;
     if (i == null) return;
-    const v = parseFloat(String(e.target.value).replace(/\./g, '').replace(',', '.'));
-    rows[+i].amount = isFinite(v) && v > 0 ? round2(v) : 0;
+    rows[+i].amount = Math.max(0, parseMoney(e.target.value));
     paintLeft();
   });
   sh.body.addEventListener('change', (e) => { const i = e.target.dataset.cat; if (i != null) rows[+i].categoryId = e.target.value; });
