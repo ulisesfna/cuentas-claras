@@ -13,6 +13,8 @@ import { openAnalysis } from './analysis.js';
 import { openTags } from './tags.js';
 import { openCsvImport, openRules } from './importer.js';
 import { openSync } from './sync.js';
+import { openFavorites } from './favorites.js';
+import { openProjects } from './projects.js';
 
 const HELP = [
   {
@@ -26,6 +28,8 @@ const HELP = [
       <li><b>Gráfico circular:</b> cada color es una categoría y su tamaño es proporcional a lo gastado en ella. Responde a «¿en qué gasté?» y siempre suma el 100 % de los gastos: un gasto dividido aporta cada parte a su categoría.</li>
       <li><b>Centro del gráfico:</b> total de <b>ingresos</b> (verde) y <b>gastos</b> (rojo) del período. Con el modo presupuesto muestra lo que te queda disponible.</li>
       <li><b>Saldo:</b> ingresos menos gastos del período (más lo acumulado antes si activas «Arrastrar saldo»).</li>
+      <li><b>Hoy puedes gastar:</b> si tienes un presupuesto mensual, cuánto puedes gastar hoy sin pasarte (ver Presupuestos).</li>
+      <li><b>Favoritos:</b> tus gastos de siempre, con un toque (ver Favoritos).</li>
       <li><b>Marcas en las categorías:</b> un punto <b>ámbar</b> indica que la categoría va por el 80 % de su presupuesto y uno <b>rojo con «!»</b> que lo ha superado.</li>
       <li><b>Filtro por etiqueta:</b> si eliges una etiqueta (en Etiquetas o en el Análisis), aparece una franja «Solo #vacaciones» y toda la pantalla muestra únicamente esos movimientos. Pulsa <b>Quitar filtro</b> para volver.</li>
       <li><b>Próximos 7 días</b> y <b>avisos</b>: una tarjeta resume lo que va a salir y entrar esta semana, y arriba aparece un aviso si hace más de 30 días que no haces copia de seguridad.</li>
@@ -43,6 +47,31 @@ const HELP = [
     <p><b>Guardado rápido:</b> en un movimiento nuevo, si ya has escrito un importe, <b>tocar una categoría lo guarda al instante</b>. Por eso conviene rellenar fecha, nota y etiquetas <i>antes</i>. También puedes guardar con <b>✓</b> o con <kbd>Intro</kbd>.</p>
     <p><b>Categoría sugerida:</b> si la nota contiene el texto de una <b>regla de categorización</b> (por ejemplo «Mercadona»), la categoría se elige sola y verás «Categoría sugerida por la regla…». Puedes cambiarla tocando otra.</p>
     <p>Si filtras la pantalla por una etiqueta, los movimientos nuevos la llevan ya puesta.</p>` },
+  {
+    icon: '⭐', title: 'Favoritos: apuntar con un toque', open: 'favorites', body: `
+    <p>Para lo que apuntas a menudo: «Café 1,50 €», «Metro», «Gimnasio». Salen en la pantalla principal, debajo de los botones Gasto e Ingreso.</p>
+    <ul>
+      <li><b>Crear:</b> pulsa la <b>estrella</b> al apuntar o editar un movimiento, o Menú → <b>Favoritos</b> → Nuevo favorito.</li>
+      <li><b>Usar:</b> un toque lo apunta con fecha de hoy. Si te equivocas, tienes unos segundos para <b>Deshacer</b>.</li>
+      <li><b>Importe variable:</b> deja el importe vacío (el súper, la gasolina) y al tocarlo se abre el editor con todo puesto menos el importe.</li>
+      <li><b>Mantener pulsado</b> un favorito abre el editor ya relleno, por si ese día cambia algo.</li>
+      <li>En Menú → Favoritos los ordenas con ↑ ↓, los editas o los borras. Lo ya apuntado no cambia.</li>
+    </ul>` },
+  {
+    icon: '🎉', title: 'Eventos compartidos', open: 'projects', body: `
+    <p>Para gastos en grupo: un viaje, una cena, el piso. Menú → <b>Eventos compartidos</b>. Es una sección aparte: lo que apuntas ahí <b>no</b> cuenta en tus cuentas, tu balance ni tus presupuestos.</p>
+    <ol>
+      <li><b>Nuevo evento:</b> nombre, personas (marca <b>Soy yo</b> en la tuya) y moneda.</li>
+      <li><b>Añadir gasto:</b> qué ha sido, cuánto, quién lo ha pagado y entre quién se reparte: a <b>partes iguales</b> (desmarca a quien no participe), <b>por partes</b> (una pareja cuenta 2) o con el <b>importe</b> exacto de cada uno.</li>
+      <li><b>Saldos:</b> quién debe a quién, con los pagos mínimos para quedar en paz. Cuando alguien pague, pulsa <b>Pagado</b>; puedes cambiar el importe si es solo una parte.</li>
+      <li><b>Resumen:</b> total, lo que ha pagado y lo que le toca a cada persona, y en qué gastos.</li>
+    </ol>
+    <ul>
+      <li><b>Enviar el resumen</b> al grupo: botón de compartir, arriba. Es un texto para WhatsApp, correo…</li>
+      <li>Las demás personas no necesitan la app ni ven el evento: lo llevas tú. Con la sincronización, está en todos <i>tus</i> dispositivos.</li>
+      <li>Una persona con gastos o pagos no se puede quitar. Al terminar, <b>archiva</b> el evento para conservarlo sin que moleste.</li>
+      <li>Si quieres que tu parte cuente en tu balance, apúntala como un gasto normal.</li>
+    </ul>` },
   {
     icon: '🧮', title: 'La calculadora', body: `
     <ul>
@@ -148,6 +177,7 @@ const HELP = [
     <ul>
       <li>Fija un límite <b>mensual</b> por categoría y, si quieres, uno total (vacío = suma de las categorías).</li>
       <li><b>Avisos</b> al llegar al <b>80 %</b> y al superarlo (también por las partes de un gasto dividido), y marcas ámbar o rojas en el anillo.</li>
+      <li><b>Hoy puedes gastar:</b> en la pantalla principal, lo que queda del presupuesto del mes repartido entre los días que faltan. Antes aparta los recibos recurrentes y los gastos con fecha futura que aún no han llegado. Lo que gastas hoy se resta de hoy; si te pasas, te dice cuánto queda por día desde mañana. Los recibos recurrentes que caen hoy no cuentan como gasto del día. Aquí ves la cuenta paso a paso y puedes desactivarlo.</li>
       <li><b>Mostrar en el gráfico</b>: el centro enseña lo disponible y un anillo fino el progreso.</li>
       <li>Se adaptan al período visible (año, semana, día…). Solo cuentan los gastos. No se aplican mientras filtras por una etiqueta.</li>
     </ul>` },
@@ -185,7 +215,10 @@ const HELP = [
     icon: '💾', title: 'Exportar y copias de seguridad', open: 'data', body: `
     <ul>
       <li><b>Última copia</b> y aviso si pasan más de 30 días (con <b>Hacer copia</b> o <b>Más tarde</b>).</li>
-      <li><b>Descargar copia (.json)</b> con todo: también etiquetas, divisiones y reglas. Si tus datos están cifrados, la copia también.</li>
+      <li><b>En la app de Android</b>, <b>Guardar copia en el móvil</b> la deja en la carpeta <b>Documentos/Cuentas Claras</b> (en Android 10 o anterior, en la carpeta de la app, que se borra al desinstalarla). Se guardan las <b>2 últimas</b>: al hacer una tercera, se borra la más antigua. Debajo tienes la lista para <b>Restaurar</b> o borrar. Con <b>Enviar copia a otro sitio</b> la mandas a Drive, correo…</li>
+      <li><b>En la web</b>, <b>Descargar copia (.json)</b> la deja en la carpeta de descargas.</li>
+      <li>La copia lo incluye todo: también etiquetas, divisiones, reglas, favoritos y eventos compartidos. Si tus datos están cifrados, la copia también; si no, quien abra el archivo puede leerlo.</li>
+      <li>Si reinstalas la app, puede que no vea en su lista las copias anteriores: usa <b>Restaurar o combinar desde archivo</b> y búscalas en Documentos.</li>
       <li><b>Copia automática</b> (Chrome y Edge de ordenador): la app reescribe un archivo que elijas cada vez que cambias algo.</li>
       <li><b>Restaurar o combinar:</b> la copia se revisa entera antes de tocar nada. <b>Combinar</b> añade lo que falta sin duplicar; <b>Reemplazar</b> deja solo la copia.</li>
       <li><b>Exportar a CSV</b> (para Excel): con columnas de etiquetas y una fila por cada parte de un gasto dividido.</li>
@@ -216,7 +249,7 @@ const HELP = [
     <p class="tip">⚠️ Si olvidas el código no hay forma de recuperar los datos cifrados.</p>` },
   {
     icon: '📲', title: 'Instalar y usar sin conexión', body: `
-    <p><b>App de Android (recomendada en Android):</b> en la web, menú → <b>App de Android</b> → Descargar APK, y ábrela para instalarla. Funciona sin conexión, el botón «atrás» cierra pantallas y <b>se actualiza sola</b>: al abrirla busca la versión nueva y, casi siempre, la descarga y se recarga con ella en unos segundos sin instalar nada. Solo cuando cambia la parte de Android te avisa («Actualizar»): descarga la app nueva y abre el instalador de Android directamente (la primera vez pide permitir que Cuentas Claras instale apps). Tus datos siempre se conservan. Las copias y los CSV se guardan con el menú <b>Compartir</b> (Drive, Archivos, correo…). La app y la web tienen datos separados: usa la sincronización o una copia para pasarlos.</p>
+    <p><b>App de Android (recomendada en Android):</b> en la web, menú → <b>App de Android</b> → Descargar APK, y ábrela para instalarla. Funciona sin conexión, el botón «atrás» cierra pantallas y <b>se actualiza sola</b>: al abrirla busca la versión nueva y, casi siempre, la descarga y se recarga con ella en unos segundos sin instalar nada. Solo cuando cambia la parte de Android te avisa («Actualizar»): descarga la app nueva y abre el instalador de Android directamente (la primera vez pide permitir que Cuentas Claras instale apps). Tus datos siempre se conservan. Las copias se guardan en el propio móvil y los CSV, con el menú <b>Compartir</b> (Drive, Archivos, correo…). La app y la web tienen datos separados: usa la sincronización o una copia para pasarlos.</p>
     <p><b>Widget (app de Android):</b> mantén pulsado un hueco de la pantalla de inicio → Widgets → Cuentas Claras → <b>Balance del mes</b> (ocupa 4×1). Muestra el balance del mes de todas las cuentas; el <b>−</b> abre directamente «añadir gasto» y el <b>+</b> «añadir ingreso» (si tienes código, primero lo pide). Se actualiza cada vez que apuntas algo. Si la app tiene código, el saldo se ve como «••••»: puedes cambiarlo en <b>Código y cifrado → Saldo visible en el widget</b>.</p>
     <p><b>Buscar actualizaciones</b> (menú): en la app de Android mira al momento si hay una versión nueva y la aplica (o te ofrece instalarla si cambia la parte de Android). En la web trae los archivos nuevos y recarga la app si algo ha cambiado (tus datos no se tocan).</p>
     <p><b>Como web:</b> <b>Android (Chrome):</b> ⋮ → Instalar aplicación. <b>iPhone (Safari):</b> Compartir → Añadir a pantalla de inicio. <b>Ordenador:</b> icono de instalar en la barra de direcciones. Solo hace falta internet la primera vez. Cada navegador y dispositivo tiene sus propios datos: activa la <b>sincronización</b> para tenerlos iguales en todos, o usa la copia de seguridad (Combinar) para juntarlos a mano.</p>` },
@@ -240,6 +273,8 @@ export function openHelp() {
   const openers = {
     expense: ['Añadir un gasto', () => openTxSheet({ type: 'expense' })],
     transfer: ['Nueva transferencia', () => openTxSheet({ type: 'transfer' })],
+    favorites: ['Abrir Favoritos', openFavorites],
+    projects: ['Abrir Eventos compartidos', openProjects],
     period: ['Elegir período', openPeriodSheet],
     accounts: ['Abrir Cuentas', openAccounts],
     categories: ['Abrir Categorías', () => openCategories('expense')],

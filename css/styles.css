@@ -142,10 +142,16 @@ h2, h3, h4 { margin: 0; }
 .overview { padding: 10px 10px 14px; }
 .details { padding: 6px 0 10px; min-height: 240px; overflow: hidden; }
 @media (min-width: 900px) {
-  .main { grid-template-columns: minmax(400px, 460px) minmax(0, 1fr); align-items: start; }
+  /* Filas: aviso, filtro, próximos y lista. La lista se queda el espacio que sobra junto al resumen. */
+  .main { grid-template-columns: minmax(400px, 460px) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; gap: 0 16px; align-items: start; }
   .notice-slot, .filter-bar { grid-column: 1 / -1; }
-  .overview { grid-column: 1; grid-row: span 2; position: sticky; top: 124px; align-self: start; }
+  .notice-slot { grid-row: 1; }
+  .filter-bar { grid-row: 2; }
+  .overview { grid-column: 1; grid-row: 3 / span 2; position: sticky; top: 124px; align-self: start; }
   .upcoming, .details { grid-column: 2; }
+  .upcoming { grid-row: 3; }
+  .details { grid-row: 4; }
+  .notice-slot, .filter-bar, .upcoming { margin-bottom: 16px; }
 }
 
 /* ---------- Anillo de categorías + gráfico ---------- */
@@ -710,6 +716,67 @@ button.list-row.tag-row .grow, .tag-row .grow-btn .grow { gap: 1px; }
 }
 .spark-base { stroke: var(--line); stroke-width: 1; }
 
+/* ---------- Favoritos y «Hoy puedes gastar» ---------- */
+.favs { display: flex; gap: 8px; margin: 12px -10px 0; padding: 2px 10px; overflow-x: auto; scrollbar-width: none; }
+.favs::-webkit-scrollbar { display: none; }
+.fav {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 20px; flex: none;
+  background: var(--surface-2); font-weight: 600; font-size: 14px; white-space: nowrap; transition: background .15s, transform .1s;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.fav:hover { background: var(--surface-3); }
+.fav:active { transform: scale(.96); }
+.fav small { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.daily {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 8px; padding: 10px 16px; border-radius: 14px;
+  text-align: left; background: color-mix(in srgb, var(--income) 11%, var(--surface));
+}
+.daily .grow { display: flex; flex-direction: column; gap: 1px; text-align: left; }
+.daily small { color: var(--muted); font-size: 12.5px; }
+.daily strong { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--income); }
+.daily.warn { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); }
+.daily.warn strong { color: var(--warn); }
+.daily.over { background: color-mix(in srgb, var(--expense) 11%, var(--surface)); }
+.daily.over strong { color: var(--expense); }
+.daily.tip-row { background: var(--surface-2); padding-right: 8px; }
+@media (min-width: 900px) { .favs { flex-wrap: wrap; } }
+
+/* ---------- Eventos compartidos ---------- */
+.avatar {
+  --c: #888; width: 38px; height: 38px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 800;
+  background: color-mix(in srgb, var(--c) 22%, var(--surface)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 70%, transparent);
+}
+.ev-body { padding: 14px 0; }
+.ev-list { margin: 0 -16px; }
+.ev-list .list-sec:first-child h3 { padding-top: 0; }
+.ev-amt, .ev-st { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ev-amt small, .ev-st small { font-size: 12px; color: var(--muted); }
+.list-row > .s { flex: none; }
+.pay-row.mine { background: var(--accent-soft); }
+.pay-names { overflow-wrap: anywhere; }
+.net-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--surface-2); margin-top: 5px; }
+.net-bar i { position: absolute; top: 0; height: 100%; border-radius: 3px; }
+.net-bar i.pos { left: 50%; background: var(--income); }
+.net-bar i.neg { right: 50%; background: var(--btn-expense); }
+.ev-person { margin-bottom: 8px; }
+.ev-person summary .grow { display: flex; flex-direction: column; align-items: flex-start; }
+.ev-person summary .grow small { font-weight: 500; color: var(--muted); font-size: 13px; }
+.sheet-body .ev-lines { list-style: none; padding: 0; margin: 6px 0 14px; font-size: 14px; }
+.ev-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; margin: 0; border-bottom: 1px solid var(--line); }
+.ev-lines li:last-child { border-bottom: 0; }
+.ev-lines small { color: var(--muted); }
+.ev-lines b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ev-lines.calc li:last-child { font-weight: 700; }
+.members { display: flex; flex-direction: column; gap: 8px; }
+.member-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 34px; gap: 6px; align-items: center; }
+.me-btn.on { background: var(--accent); color: var(--accent-ink); }
+.chk { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.stepper { display: inline-flex; align-items: center; gap: 4px; }
+.stepper button { width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); font-size: 20px; font-weight: 700; line-height: 1; }
+.stepper button:hover { background: var(--surface-3); }
+.stepper b { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.btn-row .btn.grow { flex: 1; }
+
 /* ---------- Guía de uso ---------- */
 .help { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .help-sec { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
@@ -746,7 +813,7 @@ kbd {
   position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 90;
   transform: translate(-50%, 40px); opacity: 0; pointer-events: none;
   background: #1b2623; color: #f1f6f4; padding: 11px 14px 11px 16px; border-radius: 12px;
-  display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px);
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 32px);
   box-shadow: var(--shadow-2); transition: opacity .2s, transform .2s; font-weight: 500;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }

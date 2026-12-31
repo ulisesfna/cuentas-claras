@@ -11,5 +11,7 @@ import './rules-tags.test.js';
 import './crypto.test.js';
 import './sync.test.js';
 import './sync-conflicts.test.js';
+import './projects.test.js';
+import './daily-favorites.test.js';
 
 export { run } from './harness.js';

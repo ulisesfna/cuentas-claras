@@ -15,7 +15,8 @@ import { idbDel, idbGet, idbSet } from './idb.js';
 import { forgetSyncBase, syncStatus } from './sync.js';
 import { backupOverdue, expanded, refreshAll, renderNotice } from './screen.js';
 import { openCsvImport } from './importer.js';
-import { NATIVE } from './native.js';
+import { deleteLocalBackup, listLocalBackups, NATIVE, readLocalBackup, saveLocalBackup } from './native.js';
+import { BACKUPS_KEPT } from '../core/backups.js';
 
 // Contenido de una copia: cifrada con el mismo código si los datos están cifrados.
 export async function backupPayload() {
@@ -28,13 +29,30 @@ function markBackup() {
   META.snoozeUntil = 0;
   saveMeta();
 }
+const LABEL = () => (vault ? 'Copia cifrada' : 'Copia');
+// Un archivo descargado (web) o enviado con «Compartir» (app de Android).
+async function exportBackup() {
+  if (!(await download(`cuentas-claras-copia-${todayISO()}.json`, await backupPayload(), 'application/json'))) return;
+  markBackup();
+  refreshAll();
+  toast(`${LABEL()} ${NATIVE ? 'enviada' : 'descargada'}`);
+}
+let saving = false;
+/** Copia de seguridad: en la app de Android, en el propio móvil (se guardan las 2 últimas); en la web, descarga. */
 export async function downloadBackup() {
+  if (saving) return;
+  saving = true;
   try {
-    if (!(await download(`cuentas-claras-copia-${todayISO()}.json`, await backupPayload(), 'application/json'))) return;
-    markBackup();
-    refreshAll();
-    toast(`${vault ? 'Copia cifrada' : 'Copia'} ${NATIVE ? 'guardada' : 'descargada'}`);
-  } catch (e) { toast('No se pudo crear la copia'); }
+    if (!NATIVE) { await exportBackup(); return; }
+    try {
+      const { place } = await saveLocalBackup(await backupPayload());
+      markBackup();
+      refreshAll();
+      toast(`${LABEL()} guardada en ${place.label}`, null, 4000);
+    } catch (e) {
+      if (await confirmDialog('No se ha podido guardar la copia en el móvil. ¿Quieres enviarla a otro sitio (Drive, correo…)?', { ok: 'Enviar copia' })) await exportBackup();
+    }
+  } catch (e) { toast('No se pudo crear la copia'); } finally { saving = false; }
 }
 
 // Copia automática con la File System Access API (Chrome y Edge de escritorio).
@@ -111,10 +129,10 @@ async function disableAutoBackup() {
   renderNotice();
 }
 
-// Lee, descifra si hace falta, valida y aplica (reemplazar o combinar) un archivo de copia.
-async function restoreFromFile(file, sh) {
+// Lee, descifra si hace falta, valida y aplica (reemplazar o combinar) una copia. `read` da su texto.
+async function restoreFrom(read, sh) {
   let text;
-  try { text = await file.text(); } catch (e) { toast('No se pudo leer el archivo'); return; }
+  try { text = await read(); } catch (e) { toast('No se pudo leer el archivo'); return; }
   let obj;
   try { obj = JSON.parse(text); } catch (e) { await dialog({ title: 'Archivo no válido', message: 'El archivo no es una copia de Cuentas Claras (no es JSON válido).', buttons: [{ label: 'Entendido', value: true, cls: 'btn-primary' }] }); return; }
   let fromVault = null;
@@ -138,7 +156,7 @@ async function restoreFromFile(file, sh) {
   const inc = res.data;
   const mode = await dialog({
     title: 'Restaurar copia',
-    html: `<p>La copia contiene <b>${inc.transactions.length}</b> movimientos, <b>${inc.accounts.length}</b> cuentas y <b>${inc.categories.length}</b> categorías.</p>
+    html: `<p>La copia contiene <b>${inc.transactions.length}</b> movimientos, <b>${inc.accounts.length}</b> cuentas, <b>${inc.categories.length}</b> categorías y <b>${inc.projects.length}</b> evento(s) compartido(s).</p>
       <p><b>Combinar</b> añade lo que falte sin tocar tus datos actuales. <b>Reemplazar</b> borra lo actual y deja solo la copia.</p>`,
     buttons: [{ label: 'Cancelar', value: null }, { label: 'Reemplazar todo', value: 'replace', cls: 'btn-danger' }, { label: 'Combinar', value: 'merge', cls: 'btn-primary' }],
   });
@@ -147,7 +165,8 @@ async function restoreFromFile(file, sh) {
     const { data, stats } = mergeData(S, inc);
     const added = [stats.transactions && `${stats.transactions} movimiento(s)`, stats.accounts && `${stats.accounts} cuenta(s)`,
       stats.categories && `${stats.categories} categoría(s)`, stats.recurring && `${stats.recurring} regla(s) recurrente(s)`,
-      stats.rules && `${stats.rules} regla(s) de categorización`, stats.rates && `${stats.rates} tipo(s) de cambio`].filter(Boolean);
+      stats.rules && `${stats.rules} regla(s) de categorización`, stats.favorites && `${stats.favorites} favorito(s)`,
+      stats.projects && `${stats.projects} evento(s) nuevos o con gastos nuevos`, stats.rates && `${stats.rates} tipo(s) de cambio`].filter(Boolean);
     if (!added.length) { toast(`No hay nada nuevo que añadir (${stats.existing} movimientos ya estaban)`); return; }
     const ok = await confirmDialog(`Se añadirán ${added.join(', ')}.${stats.existing ? ` ${stats.existing} movimiento(s) ya existían y se omitirán.` : ''}${stats.ratesSkipped ? ' Algunos tipos de cambio no se pudieron convertir: revísalos en Monedas.' : ''}`, { ok: 'Combinar' });
     if (!ok) return;
@@ -180,8 +199,26 @@ export async function exportCSV(onlyPeriod) {
   } catch (e) { toast('No se pudo exportar'); }
 }
 
+// Copias guardadas en el móvil (solo app de Android).
+function localHTML(list) {
+  if (!list) return '<p class="muted small">Buscando copias…</p>';
+  if (!list.length) return '<p class="muted small">Aún no hay copias guardadas en este móvil.</p>';
+  const when = (d) => `${dfShortY.format(d)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} kB`);
+  return `<div class="list">${list.map((b, i) => `<div class="list-row">${icon('file')}<span class="grow"><span class="t">${esc(when(b.date))}</span><span class="s">${i ? '' : 'La más reciente · '}${size(b.size)}</span></span>
+      <button class="btn sm" data-a="local-restore" data-n="${esc(b.name)}">Restaurar</button>
+      <button class="icon-btn sm" data-a="local-del" data-n="${esc(b.name)}" aria-label="Borrar la copia del ${esc(when(b.date))}">${icon('trash')}</button></div>`).join('')}</div>
+    <p class="muted small">Están en <b>${esc(list[0].place.label)}</b>${list[0].place.survives ? ' y siguen ahí aunque desinstales la app' : ', que se borra si desinstalas la app: envía también una copia fuera'}. Se guardan las ${BACKUPS_KEPT} últimas: al hacer otra, se borra la más antigua.</p>`;
+}
+
 export function openData() {
   const sh = openSheet({ title: 'Exportar y copias', cls: 'sheet-tall' });
+  let local = null;
+  const loadLocal = async () => {
+    if (!NATIVE) return;
+    local = await listLocalBackups().catch(() => []);
+    if (stack.includes(sh)) draw();
+  };
   const draw = () => {
     const overdue = backupOverdue();
     const last = META.lastBackupAt
@@ -189,7 +226,7 @@ export function openData() {
       : '<b>Todavía no has hecho ninguna copia</b> en este dispositivo.';
     let autoHTML;
     if (NATIVE) {
-      autoHTML = '<p class="muted small">En la app de Android no hay copia automática en un archivo. Activa la <b>sincronización</b> (tus datos quedan también en tu servidor, cifrados) o guarda una copia a mano de vez en cuando.</p>';
+      autoHTML = `<p class="muted small">En la app de Android la copia se hace a mano con el botón de arriba (te avisamos a los ${BACKUP_WARN_DAYS} días). Si pierdes el móvil, se pierden también sus copias: activa la <b>sincronización</b> o envía una copia fuera de vez en cuando.</p>`;
     } else if (!fsSupported) {
       autoHTML = '<p class="muted small">La copia automática en un archivo solo está disponible en Chrome y Edge de ordenador. Aquí, descarga la copia a mano de vez en cuando.</p>';
     } else if (auto.state === 'off') {
@@ -212,9 +249,11 @@ export function openData() {
       <p class="muted small">Tus datos se guardan solo en ${NATIVE ? 'esta app (si la desinstalas, se borran)' : 'este navegador'}. Las copias sirven para recuperarlos y para pasarlos a otro dispositivo.${vault ? ' Como tus datos están cifrados, las copias también lo están: necesitarás tu código para restaurarlas.' : ''}</p>
       <h4 class="sub-h">Copia de seguridad</h4>
       <div class="btn-col">
-        <button class="btn btn-primary" data-a="backup">${icon('download')} ${NATIVE ? 'Guardar' : 'Descargar'} copia${vault ? ' cifrada' : ''} (.json)</button>
+        <button class="btn btn-primary" data-a="backup">${icon('download')} ${NATIVE ? `Guardar copia${vault ? ' cifrada' : ''} en el móvil` : `Descargar copia${vault ? ' cifrada' : ''} (.json)`}</button>
+        ${NATIVE ? `<button class="btn" data-a="share">${icon('share')} Enviar copia a otro sitio (Drive, correo…)</button>` : ''}
         <button class="btn" data-a="restore">${icon('upload')} Restaurar o combinar desde archivo</button>
       </div>
+      ${NATIVE ? `<h4 class="sub-h">Copias en este móvil</h4>${localHTML(local)}` : '<p class="muted small">Se guarda en la carpeta de descargas. El navegador no deja que la app borre las copias antiguas: puedes borrarlas tú.</p>'}
       <h4 class="sub-h">Copia automática</h4>
       ${autoHTML}
       <h4 class="sub-h">Importar del banco</h4>
@@ -234,16 +273,27 @@ export function openData() {
   sh.refresh = draw;
   sh.autoRefresh = draw;
   draw();
+  loadLocal();
   sh.body.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-a]');
     if (!a) return;
     const act = a.dataset.a;
     if (act === 'csv-period') await exportCSV(true);
     else if (act === 'csv-all') await exportCSV(false);
-    else if (act === 'backup') await downloadBackup();
+    else if (act === 'backup') { await downloadBackup(); await loadLocal(); }
+    else if (act === 'share') await exportBackup().catch(() => toast('No se pudo enviar la copia'));
     else if (act === 'restore') {
       const file = await pickFile('application/json,.json');
-      if (file) await restoreFromFile(file, stack.includes(sh) ? sh : null);
+      if (file) await restoreFrom(() => file.text(), stack.includes(sh) ? sh : null);
+    }
+    else if (act === 'local-restore' || act === 'local-del') {
+      const b = (local || []).find((x) => x.name === a.dataset.n);
+      if (!b) return;
+      if (act === 'local-restore') await restoreFrom(() => readLocalBackup(b), sh);
+      else if (await confirmDialog('¿Borrar esta copia del móvil? Tus datos actuales no cambian.', { ok: 'Borrar', danger: true })) {
+        await deleteLocalBackup(b).then(() => toast('Copia borrada'), () => toast('No se pudo borrar la copia'));
+        await loadLocal();
+      }
     }
     else if (act === 'import') { openCsvImport(); return; }
     else if (act === 'auto-on') await enableAutoBackup();

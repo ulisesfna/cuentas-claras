@@ -39,6 +39,9 @@ del móvil, usa «Añadir a pantalla de inicio» o «Instalar app».
 | — | **Etiquetas** (#vacaciones) que atraviesan las categorías y filtran toda la pantalla |
 | — | **Gastos divididos** entre varias categorías (la compra con comida y limpieza) |
 | — | **Importar CSV del banco** con detección de columnas, duplicados y **reglas de categorización** («MERCADONA» → Supermercado) |
+| — | **Favoritos**: «Café 1,50 €» o «Metro» apuntados con un toque |
+| — | **Hoy puedes gastar**: lo que queda del presupuesto entre los días que faltan, apartando antes los recibos |
+| — | **Eventos compartidos** (como Tricount o Splid): personas, gastos, quién debe a quién; aparte de tus cuentas |
 | Protección con contraseña | PIN o contraseña que además **cifra los datos** (AES-GCM 256, clave PBKDF2-SHA-256 con 600.000 iteraciones) |
 | Exportar a CSV | CSV del período visible o de todo el historial (se abre en Excel) |
 | Copia en Dropbox / Google Drive | Copia `.json` (cifrada si los datos lo están), copia automática a un archivo en escritorio y aviso si pasan más de 30 días sin copia; al restaurar, validación completa y opción de combinar |
@@ -119,7 +122,10 @@ Igual que «Mi calendario» y «Mi aventura»: GitHub fabrica la app sola cada v
 y la deja en **Releases**. Es la misma app web dentro de un envoltorio de Android (Capacitor), así
 que todo funciona igual, con estas diferencias:
 
-- Las copias de seguridad y los CSV se guardan con el menú **Compartir** (Drive, Archivos, correo…).
+- Las **copias de seguridad** se guardan en el propio móvil, en `Documentos/Cuentas Claras`; solo se
+  conservan las 2 últimas (`js/core/backups.js`). En Android 10 o anterior van a la carpeta de la app,
+  que se borra al desinstalarla. También se pueden enviar fuera, y los CSV van siempre, con el menú
+  **Compartir** (Drive, Archivos, correo…).
 - El botón **atrás** de Android cierra la pantalla o el diálogo de encima; en la principal, minimiza.
 - **Se actualiza desde dentro**, sin pasar por el navegador (ver «Actualizar» más abajo).
 - **Widget** «Balance del mes» (4×1), como el de Monefy: el balance del mes de todas las cuentas
@@ -211,6 +217,8 @@ js/core/              Lógica pura, sin DOM (se prueba en tests/)
   model, validate,      Modelo de datos y migraciones, validación de copias,
   merge, crypto         combinación de copias y cifrado
   sync                  Fusión a tres bandas para la sincronización
+  projects              Eventos compartidos: reparto, saldos y pagos mínimos
+  backups               Copias en el dispositivo: nombres y cuáles sobran
 js/ui/                Pantallas (una por archivo) y piezas comunes (dom.js, store.js, idb.js)
   sync.js               Sincronización: red, claves y pantalla
   native.js             App de Android: Compartir, botón atrás y puente con el actualizador
@@ -247,8 +255,10 @@ en `cuentas-claras:meta`, y el archivo elegido para la copia automática en Inde
 
 ### Versiones del modelo de datos
 
-Los datos llevan un número de `version` (ahora `3`: la 2 añadió tipos de cuenta y
-presupuestos por categoría; la 3, etiquetas, divisiones, reglas y perfiles de importación).
+Los datos llevan un número de `version` (ahora `4`: la 2 añadió tipos de cuenta y
+presupuestos por categoría; la 3, etiquetas, divisiones, reglas y perfiles de importación; la 4,
+favoritos y eventos compartidos). Un dispositivo con una versión anterior no sincroniza hasta que
+se actualiza.
 Para cambiar el modelo, añade una función en `MIGRATIONS` (`js/core/model.js`) que lleve los
 datos de la versión N-1 a la N, sube `SCHEMA_VERSION` (`js/core/constants.js`) y añade una
 prueba en `tests/model.test.js`. Las migraciones se aplican al cargar y al restaurar copias

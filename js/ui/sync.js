@@ -133,6 +133,8 @@ function applyPayload(p) {
   S.transactions = p.transactions;
   S.recurring = p.recurring;
   S.rules = p.rules;
+  S.favorites = p.favorites;
+  S.projects = p.projects;
   S.rates = p.rates;
   Object.assign(S.settings, p.settings);
   generateRecurring(S);
@@ -140,10 +142,10 @@ function applyPayload(p) {
   refreshAll();
 }
 // Primera sincronización de este dispositivo (o tras restaurar una copia o borrar los datos):
-// si no tiene movimientos, adopta lo del servidor tal cual (sin duplicar las categorías de ejemplo);
-// si los tiene, se juntan ambos (cuentas y categorías con el mismo nombre se consideran la misma).
+// si no tiene nada apuntado, adopta lo del servidor tal cual (sin duplicar las categorías de ejemplo);
+// si lo tiene, se juntan ambos (cuentas y categorías con el mismo nombre se consideran la misma).
 function adoptOrCombine(remote) {
-  if (!S.transactions.length) { applyPayload(remote); return; }
+  if (![S.transactions, S.favorites, S.projects].some((l) => l.length)) { applyPayload(remote); return; }
   const full = validateImport(payloadState(remote, SCHEMA_VERSION)).data;
   const { data } = mergeData(S, full);
   setS(data);

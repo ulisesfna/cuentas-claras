@@ -14,7 +14,7 @@ import { occurrenceDate, occurrenceId } from './recurring.js';
 
 // Ajustes que viajan entre dispositivos. El resto (tema, código de bloqueo, vista…) es de cada dispositivo.
 export const SYNCED_SETTINGS = ['currency', 'weekStart', 'monthStart', 'carryOver', 'budgetEnabled', 'budget', 'csvProfiles'];
-const LISTS = ['accounts', 'categories', 'transactions', 'recurring', 'rules'];
+const LISTS = ['accounts', 'categories', 'transactions', 'recurring', 'rules', 'favorites', 'projects'];
 
 // Parte compartida de un estado ya validado (validateImport().data).
 export function toPayload(data) {
@@ -22,14 +22,15 @@ export function toPayload(data) {
   for (const k of SYNCED_SETTINGS) settings[k] = data.settings[k];
   return {
     accounts: data.accounts, categories: data.categories, transactions: data.transactions,
-    recurring: data.recurring, rules: data.rules || [], rates: data.rates, settings,
+    recurring: data.recurring, rules: data.rules || [], favorites: data.favorites || [], projects: data.projects || [], rates: data.rates, settings,
   };
 }
 // Estado completo a partir de una carga, para poder validarla con validateImport.
 export function payloadState(p, version) {
   return {
     version, accounts: p.accounts, categories: p.categories, transactions: p.transactions,
-    recurring: p.recurring || [], rules: p.rules || [], rates: p.rates || {}, settings: { ...DEFAULT_SETTINGS, ...(p.settings || {}) },
+    recurring: p.recurring || [], rules: p.rules || [], favorites: p.favorites || [], projects: p.projects || [],
+    rates: p.rates || {}, settings: { ...DEFAULT_SETTINGS, ...(p.settings || {}) },
   };
 }
 
@@ -75,6 +76,7 @@ export function mergeValue(b, l, r, key) {
   if (r === undefined) return l;
   if (key === 'n' && typeof l === 'number' && typeof r === 'number') return Math.max(l, r); // repeticiones ya generadas
   if ((key === 'tags' || key === 'skips') && Array.isArray(l) && Array.isArray(r)) return mergeSet(b, l, r);
+  if ((key === 'members' || key === 'expenses') && Array.isArray(l) && Array.isArray(r)) return mergeById(b, l, r, key === 'expenses' ? fixExpense : null);
   if (isRecord(l) && isRecord(r) && isRecord(b)) return mergeRecord(b, l, r);
   return l; // el mismo dato cambiado en los dos: gana este dispositivo
 }
@@ -118,6 +120,27 @@ function fixMove(v, l, r) {
   return out;
 }
 
+// Eventos compartidos: el importe, quién paga y el reparto van juntos.
+const SHARED = ['kind', 'amount', 'payer', 'to', 'mode', 'parts'];
+function fixExpense(v, l, r) {
+  if (v === l || v === r) return v;
+  const m = pick(v, SHARED);
+  if (m === pick(l, SHARED) || m === pick(r, SHARED)) return v;
+  if (l.kind === r.kind && l.kind === 'expense' && l.mode === r.mode && l.mode !== 'exact' && Object.keys(v.parts).length) return v;
+  const out = { ...v };
+  for (const k of SHARED) if (l[k] === undefined) delete out[k]; else out[k] = l[k];
+  return out;
+}
+// Si un lado quitó a una persona y el otro la usó en un gasto, se recupera.
+function fixProject(v, l, r) {
+  if (v === l || v === r) return v;
+  const have = new Set(v.members.map((m) => m.id));
+  const need = new Set(v.expenses.flatMap((e) => [e.payer, e.to, ...Object.keys(e.parts || {})]).filter((id) => id && !have.has(id)));
+  if (!need.size) return v;
+  const back = [...need].map((id) => [...l.members, ...r.members].find((m) => m.id === id)).filter(Boolean);
+  return { ...v, members: [...v.members, ...back] };
+}
+
 // Los recibos de los recurrentes los crea cada dispositivo por su cuenta con el mismo identificador.
 // Uno recién generado, sin tocar, no es un cambio del usuario: no puede pisar la edición del otro
 // dispositivo ni resucitar lo que allí se borró.
@@ -153,6 +176,11 @@ export function merge3(base, local, remote) {
     const template = fixMove(v.template, l.template, r.template);
     return template === v.template ? v : { ...v, template };
   });
+  out.favorites = mergeById(base ? base.favorites : null, local.favorites, remote.favorites, (v, l, r) => {
+    const template = fixMove(v.template, l.template, r.template);
+    return template === v.template ? v : { ...v, template };
+  });
+  out.projects = mergeById(base ? base.projects : null, local.projects, remote.projects, fixProject);
   out.rates = mergeRecord(base ? base.rates : null, local.rates || {}, remote.rates || {});
   out.settings = mergeRecord(base ? base.settings : null, local.settings || {}, remote.settings || {});
   return repairRefs(out, [local, remote, base]);
@@ -174,6 +202,10 @@ export function repairRefs(p, sources) {
     if (t.categoryId) ensure('categories', t.categoryId);
     (t.splits || []).forEach((s) => ensure('categories', s.categoryId));
   }
-  p.rules = p.rules.filter((r) => p.categories.some((c) => c.id === r.categoryId));
+  // Las reglas y los favoritos de algo que ya no existe se quitan (no lo resucitan).
+  const has = (list, id) => p[list].some((x) => x.id === id);
+  p.rules = p.rules.filter((r) => has('categories', r.categoryId));
+  p.favorites = (p.favorites || []).filter(({ template: t }) => has('accounts', t.accountId) && (t.type === 'transfer' ? has('accounts', t.toAccountId)
+    : has('categories', t.categoryId) && (t.splits || []).every((s) => has('categories', s.categoryId))));
   return p;
 }

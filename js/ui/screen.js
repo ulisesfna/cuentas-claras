@@ -1,13 +1,13 @@
 // Pantalla principal: cabecera, gráfico, lista de movimientos, avisos y próximos movimientos.
 import { ACCOUNT_KINDS, BACKUP_WARN_DAYS, BUDGET_WARN, FREQ, kindOf } from '../core/constants.js';
-import { esc } from '../core/util.js';
+import { esc, todayISO } from '../core/util.js';
 import { dayLabel, fmt, fmtSigned, setDefaultCurrency, shortDate, signCls } from '../core/format.js';
 import { periodLabel, shiftView } from '../core/periods.js';
 import {
   accCur, accName, byDateDesc, computeView, convert, creditInfo, getAccount, getCategory, isSplit, loanInfo,
   sortedCats, touches, txEntries, txParts, viewCurrency,
 } from '../core/ledger.js';
-import { budgetLevel, catBudget, periodBudget } from '../core/budget.js';
+import { budgetLevel, catBudget, dailyAllowance, periodBudget } from '../core/budget.js';
 import { upcoming } from '../core/recurring.js';
 import { hasTag } from '../core/tags.js';
 import { $, $$, catIcon, icon, reducedMotion, stack, TRANSFER_ICO } from './dom.js';
@@ -32,6 +32,8 @@ export function render() {
   const d = computeView(S, S.view);
   renderFilter(d);
   renderOverview(d);
+  renderFavorites();
+  renderDaily(d);
   renderList(d);
   renderUpcomingCard();
   renderNotice();
@@ -117,6 +119,53 @@ function renderOverview(d) {
   const bal = $('#balanceValue');
   bal.textContent = fmt(d.balance, d.cur);
   bal.className = 'amt ' + signCls(d.balance);
+}
+
+// Favoritos: un toque los apunta (ver favorites.js y main.js).
+function renderFavorites() {
+  const el = $('#favs');
+  el.hidden = !S.favorites.length;
+  el.innerHTML = S.favorites.map((f) => {
+    const t = f.template;
+    const ico = t.type === 'transfer' ? '⇄' : getCategory(S, txParts(t)[0].categoryId).icon;
+    const amount = t.amount > 0 ? fmt(t.amount, accCur(S, t.accountId)) : '';
+    return `<button class="fav" data-fav="${f.id}" aria-label="Apuntar ${esc(f.name)}${amount ? ` de ${amount}` : ''}"><span aria-hidden="true">${esc(ico)}</span> ${esc(f.name)} <small>${amount || '…'}</small></button>`;
+  }).join('');
+}
+
+// «Hoy puedes gastar»: solo cuando se ve hoy, con todas las cuentas y sin filtro.
+function renderDaily(d) {
+  const el = $('#daily');
+  const today = todayISO();
+  const visible = S.settings.dailyAllowance !== false && S.view.account === 'all' && !S.view.tag && (!d.from || (d.from <= today && today <= d.to));
+  const a = visible ? dailyAllowance(S, today) : null;
+  el.hidden = !visible || (!a && (META.dailyTip || !S.transactions.length));
+  if (el.hidden) { el.innerHTML = ''; return; }
+  if (!a) {
+    el.innerHTML = `<div class="daily tip-row"><button class="grow" data-daily><b>¿Cuánto puedes gastar al día?</b><small>Pon un presupuesto mensual y lo verás aquí.</small></button>
+      <button class="icon-btn sm" data-daily-x aria-label="No mostrar">${icon('close')}</button></div>`;
+    return;
+  }
+  const m = (n) => fmt(n, a.cur);
+  const reserved = a.reserved > 0.004 ? ` · ${m(a.reserved)} apartados para recibos` : '';
+  let label, value, cls = '', sub;
+  if (a.left < -0.004) {
+    label = 'Te pasas del presupuesto del mes';
+    value = -a.left;
+    cls = 'over';
+    sub = `${a.days === 1 ? 'Es el último día' : `Quedan ${a.days} días`}${a.reserved > 0.004 ? `, contando ${m(a.reserved)} de recibos pendientes` : ''}`;
+  } else if (a.today < -0.004) {
+    label = 'Hoy te has pasado';
+    value = -a.today;
+    cls = 'warn';
+    sub = `Desde mañana puedes gastar ${m(a.next)} al día${reserved}`; // el último día, pasarse de hoy es pasarse del mes
+  } else {
+    const spent = a.spentToday > 0.004;
+    label = spent ? 'Hoy aún puedes gastar' : 'Hoy puedes gastar';
+    value = a.today;
+    sub = `${spent ? `Llevas ${m(a.spentToday)} hoy · quedan` : 'Quedan'} ${m(a.left)} ${a.days === 1 ? 'y es el último día' : `para ${a.days} días`}${reserved}`;
+  }
+  el.innerHTML = `<button class="daily ${cls}" data-daily><span class="grow"><b>${label}</b><small>${sub}</small></span><strong>${m(value)}</strong></button>`;
 }
 
 // Anillo de gastos por categoría: es una parte del total, así que cada movimiento dividido
@@ -316,7 +365,7 @@ export function backupAgeDays() {
   const ref = META.lastBackupAt || META.installedAt || Date.now();
   return Math.floor((Date.now() - ref) / 86400000);
 }
-export const backupOverdue = () => !!S && S.transactions.length > 0 && backupAgeDays() > BACKUP_WARN_DAYS && !(META.snoozeUntil > Date.now());
+export const backupOverdue = () => !!S && (S.transactions.length > 0 || S.projects.length > 0) && backupAgeDays() > BACKUP_WARN_DAYS && !(META.snoozeUntil > Date.now());
 
 export function renderNotice() {
   const el = $('#notice');

@@ -18,6 +18,8 @@ export function defaultState(today = todayISO()) {
     transactions: [],
     recurring: [],
     rules: [],
+    favorites: [],
+    projects: [],
     rates: {},
   };
 }
@@ -40,6 +42,12 @@ export const MIGRATIONS = {
     if (!o.settings.csvProfiles || typeof o.settings.csvProfiles !== 'object') o.settings.csvProfiles = {};
     o.view.tag = null;
   },
+  // v4: favoritos y eventos compartidos. (Con la versión nueva, un dispositivo sin actualizar avisa en
+  // vez de sincronizar: si no, los borraría por no conocerlos.)
+  4(o) {
+    if (!Array.isArray(o.favorites)) o.favorites = [];
+    if (!Array.isArray(o.projects)) o.projects = [];
+  },
 };
 
 export class NewerVersionError extends Error {}
@@ -53,7 +61,7 @@ export function migrate(o, today = todayISO()) {
   ['accounts', 'categories', 'transactions', 'recurring'].forEach((k) => { if (!Array.isArray(o[k])) o[k] = []; });
   if (!o.rates || typeof o.rates !== 'object') o.rates = {};
   for (; v < SCHEMA_VERSION; v++) MIGRATIONS[v + 1](o);
-  if (!Array.isArray(o.rules)) o.rules = [];
+  ['rules', 'favorites', 'projects'].forEach((k) => { if (!Array.isArray(o[k])) o[k] = []; });
   o.version = SCHEMA_VERSION;
   return o;
 }

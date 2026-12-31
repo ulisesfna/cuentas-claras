@@ -19,6 +19,8 @@ export function makeState(over = {}) {
     transactions: over.transactions || [],
     recurring: over.recurring || [],
     rules: over.rules || [],
+    favorites: over.favorites || [],
+    projects: over.projects || [],
     rates: over.rates || { USD: 0.9 },
   };
 }

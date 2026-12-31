@@ -2,7 +2,8 @@
 import { BUDGET_WARN } from './constants.js';
 import { daysBetween, todayISO } from './util.js';
 import { fmt } from './format.js';
-import { accCur, computeView, convert, isIncluded, sortedCats, txParts } from './ledger.js';
+import { accCur, computeView, convert, isIncluded, sortedCats, txEntries, txParts } from './ledger.js';
+import { upcoming } from './recurring.js';
 
 // Importe mensual (moneda principal) escalado al período de `d` y convertido a su moneda.
 export function scaleMonthly(S, amount, d, today = todayISO()) {
@@ -29,6 +30,27 @@ export function periodBudget(S, d) {
 }
 export const catBudget = (S, c, d) => (c && c.budget > 0 && c.type === 'expense' && !d.view.tag ? scaleMonthly(S, c.budget, d) : null);
 export const budgetLevel = (spent, budget) => (!budget ? '' : spent > budget + 0.004 ? 'over' : spent >= budget * BUDGET_WARN ? 'warn' : 'ok');
+
+// Cuánto se puede gastar hoy sin pasarse del presupuesto del mes. Aparta primero los recibos que aún
+// tienen que llegar (recurrentes y gastos con fecha futura) y reparte el resto entre los días que
+// quedan, contando hoy. Los recibos de hoy no gastan lo del día: estaban apartados. null = sin presupuesto.
+export function dailyAllowance(S, today = todayISO()) {
+  const budget = monthlyBudget(S);
+  if (!(budget > 0)) return null;
+  const d = computeView(S, { type: 'month', anchor: today, account: 'all', tag: null });
+  const days = daysBetween(today, d.to);
+  const pending = upcoming(S, days, 'all', today).items
+    .reduce((s, i) => s + (i.kind === 'rule' && !i.skipped && i.date <= d.to && i.value < 0 ? -i.value : 0), 0);
+  let spentToday = 0, future = 0;
+  for (const t of S.transactions) {
+    if (t.date < today || t.date > d.to || (t.date === today && t.recurringId)) continue;
+    const v = txEntries(S, t, 'all').reduce((s, e) => s + (e.type === 'expense' ? convert(S, e.amount, e.currency, d.cur) : 0), 0);
+    if (t.date === today) spentToday += v; else future += v;
+  }
+  const left = budget - d.expense - pending; // lo que queda libre después de lo de hoy
+  const perDay = (left + spentToday) / days;
+  return { cur: d.cur, budget, days, to: d.to, left, perDay, spentToday, today: perDay - spentToday, reserved: pending + future, next: days > 1 ? left / (days - 1) : null };
+}
 
 // Tras guardar un gasto, devuelve un aviso si cruza el 80 % o el 100 % del presupuesto de su mes
 // (de alguna de sus categorías, si está dividido, o del total). Cadena vacía si no hay nada que avisar.

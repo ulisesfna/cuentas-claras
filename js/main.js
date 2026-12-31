@@ -22,6 +22,8 @@ import { hasCode, lockEl, showBlocked, showLock } from './ui/security.js';
 import { openAnalysis } from './ui/analysis.js';
 import { setTagFilter } from './ui/tags.js';
 import { openHelp } from './ui/help.js';
+import { openBudget } from './ui/budget.js';
+import { useFavorite } from './ui/favorites.js';
 import { initSync, openSync } from './ui/sync.js';
 import { confirmWebStarted, NATIVE, onBackButton, onVisibility } from './ui/native.js';
 import { initUpdates } from './ui/update.js';
@@ -56,6 +58,30 @@ function bind() {
     if (t) { const tx = S.transactions.find((x) => x.id === t.dataset.tx); if (tx) { openTxSheet({ tx }); return; } }
     if (e.target.closest('button')) openUpcoming();
   });
+
+  $('#daily').addEventListener('click', (e) => {
+    if (e.target.closest('[data-daily-x]')) { META.dailyTip = true; saveMeta(); render(); }
+    else if (e.target.closest('[data-daily]')) openBudget();
+  });
+  // Favoritos: un toque lo apunta; mantener pulsado abre el editor ya relleno (para cambiar algo).
+  const favs = $('#favs');
+  let favTimer = 0, favHeld = false, favAt = null;
+  const favEnd = () => { clearTimeout(favTimer); favAt = null; };
+  favs.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-fav]');
+    favHeld = false;
+    if (!b || e.button > 0) return;
+    favAt = { x: e.clientX, y: e.clientY };
+    favTimer = setTimeout(() => {
+      favHeld = true;
+      if (navigator.vibrate) navigator.vibrate(12);
+      useFavorite(b.dataset.fav, { edit: true });
+    }, 480);
+  });
+  favs.addEventListener('pointermove', (e) => { if (favAt && Math.hypot(e.clientX - favAt.x, e.clientY - favAt.y) > 10) favEnd(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => favs.addEventListener(ev, favEnd));
+  favs.addEventListener('contextmenu', (e) => e.preventDefault());
+  favs.addEventListener('click', (e) => { const b = e.target.closest('[data-fav]'); if (b && !favHeld) useFavorite(b.dataset.fav); });
 
   const ring = $('#ring');
   // Mantener pulsada una categoría la resalta (y atenúa las demás) mientras dura la pulsación;
@@ -95,7 +121,7 @@ function bind() {
   // Deslizar a izquierda/derecha sobre el resumen cambia de período.
   let sx = null, sy = null;
   const swipeArea = $('.overview');
-  swipeArea.addEventListener('touchstart', (e) => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; }, { passive: true });
+  swipeArea.addEventListener('touchstart', (e) => { if (e.target.closest('#favs')) { sx = null; return; } const t = e.touches[0]; sx = t.clientX; sy = t.clientY; }, { passive: true });
   swipeArea.addEventListener('touchend', (e) => {
     if (sx == null) return;
     if (focused || Date.now() < skipClickUntil) { sx = null; return; } // venía de mantener pulsada una categoría

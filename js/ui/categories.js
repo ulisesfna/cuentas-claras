@@ -125,6 +125,7 @@ export function openCategoryForm(cat, type, onCreated) {
       S.transactions = S.transactions.filter((t) => !usesCategory(t, cat.id));
       S.recurring = S.recurring.filter((r) => !usesCategory(r.template, cat.id));
       S.rules = (S.rules || []).filter((r) => r.categoryId !== cat.id);
+      S.favorites = S.favorites.filter((f) => !usesCategory(f.template, cat.id));
       S.categories = S.categories.filter((x) => x.id !== cat.id);
       save();
       closeSheet();

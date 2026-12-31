@@ -20,12 +20,15 @@ import { openAnalysis } from './analysis.js';
 import { openTags } from './tags.js';
 import { openCsvImport, openRules } from './importer.js';
 import { openHelp } from './help.js';
+import { openFavorites } from './favorites.js';
+import { openProjects } from './projects.js';
 import { openSync, syncLabel, syncStatus } from './sync.js';
 
 export function openMenu() {
   const sh = openSheet({ title: 'Cuentas Claras', cls: 'sheet-drawer', ovCls: 'ov-drawer' });
   const items = [
-    ['wallet', 'Cuentas', openAccounts], ['tag', 'Categorías', () => openCategories('expense')],
+    ['users', 'Eventos compartidos', openProjects], ['star', 'Favoritos', openFavorites],
+    ['wallet', 'Cuentas', openAccounts],['tag', 'Categorías', () => openCategories('expense')],
     ['hash', 'Etiquetas', openTags], ['chart', 'Análisis', openAnalysis],
     ['calendar', 'Próximos movimientos', openUpcoming], ['repeat', 'Recurrentes', openRecurring],
     ['target', 'Presupuestos', openBudget], ['inbox', 'Importar del banco', openCsvImport],

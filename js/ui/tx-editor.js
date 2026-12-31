@@ -1,6 +1,6 @@
 // Editor de movimientos (gasto / ingreso / transferencia), con etiquetas y división entre categorías.
 import { FREQ } from '../core/constants.js';
-import { esc, parseMoney, plain, round2, uid } from '../core/util.js';
+import { esc, parseMoney, plain, round2, todayISO, uid } from '../core/util.js';
 import { fmt } from '../core/format.js';
 import { defaultTxDate } from '../core/periods.js';
 import { displayExpr, evalExpr, pressKey } from '../core/calc.js';
@@ -13,18 +13,21 @@ import { S, save } from './store.js';
 import { refreshAll } from './screen.js';
 import { mountTagInput } from './tags.js';
 import { openCategoryForm } from './categories.js';
+import { openFavoriteForm } from './favorites.js';
 
 const KEYS = [['C', 'k-fn'], ['÷', 'k-op'], ['×', 'k-op'], ['⌫', 'k-fn'], ['7'], ['8'], ['9'], ['-', 'k-op'],
   ['4'], ['5'], ['6'], ['+', 'k-op'], ['1'], ['2'], ['3'], ['=', 'k-eq'], ['0', 'k-zero'], [',']];
 
+// opts: { tx } para editar; { type, categoryId } para uno nuevo; { template } para uno nuevo ya relleno.
 export function openTxSheet(opts = {}) {
   const tx = opts.tx || null;
+  const src = tx || opts.template || null;
   const accs = S.accounts;
   if (!accs.length) { toast('Crea primero una cuenta'); return; }
   const preferred = getAccount(S, S.view.account) ? S.view.account : getAccount(S, S.settings.lastAccount) ? S.settings.lastAccount : accs[0].id;
-  const d = tx
-    ? { type: tx.type, expr: plain(tx.amount), accountId: tx.accountId, toAccountId: tx.toAccountId || null, categoryId: tx.categoryId || null,
-      date: tx.date, note: tx.note || '', repeat: 'none', splits: isSplit(tx) ? tx.splits.map((p) => ({ ...p })) : null, autoRule: null }
+  const d = src
+    ? { type: src.type, expr: plain(src.amount), accountId: src.accountId, toAccountId: src.toAccountId || null, categoryId: src.categoryId || null,
+      date: tx ? tx.date : todayISO(), note: src.note || '', repeat: 'none', splits: isSplit(src) ? src.splits.map((p) => ({ ...p })) : null, autoRule: null }
     : { type: opts.type || 'expense', expr: '0', accountId: preferred, toAccountId: null, categoryId: opts.categoryId || null,
       date: defaultTxDate(S.view, S.settings), note: '', repeat: 'none', splits: null, autoRule: null };
   const otherAcc = (id) => (accs.find((a) => a.id !== id) || accs[0]).id;
@@ -45,7 +48,8 @@ export function openTxSheet(opts = {}) {
 
   const sh = openSheet({
     title: tx ? 'Editar movimiento' : 'Nuevo movimiento', cls: 'sheet-tx', ovCls: 'ov-tx',
-    actions: tx ? `<button class="icon-btn" data-del aria-label="Eliminar movimiento" title="Eliminar">${icon('trash')}</button>` : '',
+    actions: `<button class="icon-btn" data-star aria-label="Guardar como favorito" title="Guardar como favorito">${icon('star')}</button>${
+      tx ? `<button class="icon-btn" data-del aria-label="Eliminar movimiento" title="Eliminar">${icon('trash')}</button>` : ''}`,
   });
   const root = sh.body;
   root.innerHTML = `
@@ -74,7 +78,7 @@ export function openTxSheet(opts = {}) {
   if (d.toAccountId) $('[data-f=to]', root).value = d.toAccountId;
   $('[data-f=date]', root).value = d.date;
   $('[data-f=note]', root).value = d.note;
-  const tagInput = mountTagInput($('.tags-host', root), tx ? tx.tags || [] : S.view.tag ? [S.view.tag] : []);
+  const tagInput = mountTagInput($('.tags-host', root), src ? src.tags || [] : S.view.tag ? [S.view.tag] : []);
 
   const upd = () => {
     sh.sheet.dataset.type = d.type;
@@ -281,6 +285,17 @@ export function openTxSheet(opts = {}) {
     if (r) { r.active = false; save(); }
     stopBtn.closest('.banner').textContent = 'Repetición detenida. Este y los movimientos anteriores se conservan.';
     toast('Repetición detenida');
+  });
+  // Lo que hay ahora en el editor, como favorito (sin guardar el movimiento). Sin importe: se preguntará.
+  $('[data-star]', sh.el).addEventListener('click', () => {
+    const val = evalExpr(d.expr);
+    const amount = val > 0 && isFinite(val) ? val : 0;
+    const tr = d.type === 'transfer';
+    const splits = !tr && d.splits && round2(d.splits.reduce((s, p) => s + p.amount, 0)) === round2(amount) ? d.splits : null;
+    openFavoriteForm(null, {
+      type: d.type, amount, accountId: d.accountId, toAccountId: tr ? d.toAccountId : null, toAmount: tr ? destAmount(amount) : null,
+      categoryId: tr ? null : d.categoryId, note: d.note.trim(), tags: tagInput.get(), ...(splits ? { splits } : {}),
+    });
   });
   const delBtn = $('[data-del]', sh.el);
   if (delBtn) delBtn.addEventListener('click', async () => {

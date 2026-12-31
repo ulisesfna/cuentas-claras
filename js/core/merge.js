@@ -6,7 +6,7 @@ import { norm } from './util.js';
 export function mergeData(cur, inc) {
   const out = JSON.parse(JSON.stringify(cur));
   if (!Array.isArray(out.rules)) out.rules = [];
-  const st = { accounts: 0, categories: 0, transactions: 0, recurring: 0, rules: 0, existing: 0, rates: 0, ratesSkipped: false };
+  const st = { accounts: 0, categories: 0, transactions: 0, recurring: 0, rules: 0, favorites: 0, projects: 0, existing: 0, rates: 0, ratesSkipped: false };
   const same = (a, b) => norm(a).trim() === norm(b).trim();
   const accMap = new Map(), catMap = new Map();
   // Por nombre solo se emparejan con cuentas que ya estaban, y cada una con una sola: dos cuentas
@@ -53,6 +53,25 @@ export function mergeData(cur, inc) {
     if (out.rules.some((x) => same(x.pattern, r.pattern) && x.categoryId === categoryId)) continue;
     out.rules.push({ ...r, categoryId });
     st.rules++;
+  }
+  if (!Array.isArray(out.favorites)) out.favorites = [];
+  for (const f of inc.favorites || []) {
+    const template = remap(f.template);
+    if (out.favorites.some((x) => x.id === f.id || (same(x.name, f.name) && x.template.amount === template.amount && x.template.categoryId === template.categoryId))) continue;
+    out.favorites.push({ ...f, template });
+    st.favorites++;
+  }
+  // Eventos compartidos: los que falten y, en los que ya están, las personas y los gastos que falten.
+  if (!Array.isArray(out.projects)) out.projects = [];
+  for (const p of inc.projects || []) {
+    const cur2 = out.projects.find((x) => x.id === p.id);
+    if (!cur2) { out.projects.push(JSON.parse(JSON.stringify(p))); st.projects++; continue; }
+    for (const k of ['members', 'expenses']) {
+      const have = new Set(cur2[k].map((x) => x.id));
+      const extra = p[k].filter((x) => !have.has(x.id));
+      cur2[k].push(...JSON.parse(JSON.stringify(extra)));
+      if (k === 'expenses' && extra.length) st.projects++;
+    }
   }
   // Tipos de cambio que falten, convertidos a la moneda principal actual.
   const incBase = inc.settings.currency, curBase = out.settings.currency;

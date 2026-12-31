@@ -1,7 +1,7 @@
 // Constantes y datos por defecto.
 
-export const APP_VERSION = '1.2.1';
-export const SCHEMA_VERSION = 3;
+export const APP_VERSION = '1.3.0';
+export const SCHEMA_VERSION = 4;
 export const LOCALE = 'es-ES';
 export const KDF_ITERATIONS = 600000; // PBKDF2-SHA-256, recomendación OWASP
 export const BUDGET_WARN = 0.8; // aviso de presupuesto al 80 %
@@ -46,6 +46,6 @@ export const isDebt = (a) => ACCOUNT_KINDS[kindOf(a)].group === 'debt';
 export const DEFAULT_SETTINGS = {
   currency: 'EUR', theme: 'auto', weekStart: 1, monthStart: 1, carryOver: false,
   budgetEnabled: false, budget: 0, pinHash: null, lockType: 'pin', autoLock: true, listMode: 'category', lastAccount: null,
-  csvProfiles: {},
+  csvProfiles: {}, dailyAllowance: true,
 };
 export const DEFAULT_VIEW = { type: 'month', anchor: null, from: null, to: null, account: 'all', tag: null };

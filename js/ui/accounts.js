@@ -159,6 +159,7 @@ export function openAccountForm(acc) {
       if (!(await confirmDialog(msg, { ok: 'Eliminar', danger: true }))) return;
       S.transactions = S.transactions.filter((t) => t.accountId !== acc.id && t.toAccountId !== acc.id);
       S.recurring = S.recurring.filter((r) => r.template.accountId !== acc.id && r.template.toAccountId !== acc.id);
+      S.favorites = S.favorites.filter((f) => f.template.accountId !== acc.id && f.template.toAccountId !== acc.id);
       S.accounts = S.accounts.filter((x) => x.id !== acc.id);
       if (S.view.account === acc.id) S.view.account = 'all';
       if (S.settings.lastAccount === acc.id) S.settings.lastAccount = null;

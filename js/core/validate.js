@@ -2,6 +2,7 @@
 import { ACCOUNT_KINDS, COLORS, DEFAULT_SETTINGS, DEFAULT_VIEW, FREQ, SCHEMA_VERSION } from './constants.js';
 import { dayOrNull, isNum, isStr, round2, todayISO, validISO } from './util.js';
 import { migrate } from './model.js';
+import { cleanProject } from './projects.js';
 import { uniqueTags } from './tags.js';
 
 const CUR_RE = /^[A-Z]{3}$/;
@@ -138,6 +139,32 @@ export function validateImport(raw, today = todayISO()) {
     rules.push({ id: r.id, pattern: r.pattern.trim(), categoryId: r.categoryId, type: c.type });
   });
 
+  // Favoritos: son un atajo, así que uno estropeado se descarta sin rechazar todo lo demás.
+  // Importe 0 = «preguntar cada vez».
+  const favIds = new Set();
+  const favorites = [];
+  o.favorites.forEach((f) => {
+    if (!f || typeof f !== 'object' || !isStr(f.id, 64) || favIds.has(f.id) || !isStr(f.name, 60) || !f.template || typeof f.template !== 'object') return;
+    const asks = !(f.template.amount > 0);
+    const t = asks ? { ...f.template, amount: 1, toAmount: null, splits: undefined } : f.template;
+    if (checkMove(t, '')) return;
+    favIds.add(f.id);
+    const template = cleanMove(t);
+    if (asks) { template.amount = 0; if (t.type === 'transfer') template.toAmount = 0; }
+    favorites.push({ id: f.id, name: f.name.trim(), template });
+  });
+
+  const projectIds = new Set();
+  const projects = [];
+  o.projects.forEach((p, i) => {
+    const r = cleanProject(p);
+    const w = `Evento ${i + 1}${p && typeof p.name === 'string' ? ` («${p.name}»)` : ''}`;
+    if (r.error) return fail(`${w}: ${r.error}.`);
+    if (projectIds.has(r.project.id)) return fail(`${w}: identificador repetido.`);
+    projectIds.add(r.project.id);
+    projects.push(r.project);
+  });
+
   if (total) return { errors, more: total - errors.length };
 
   const rates = {};
@@ -162,10 +189,11 @@ export function validateImport(raw, today = todayISO()) {
     listMode: s.listMode === 'date' ? 'date' : 'category',
     lastAccount: accIds.has(s.lastAccount) ? s.lastAccount : null,
     csvProfiles: profiles,
+    dailyAllowance: s.dailyAllowance !== false,
   };
   return {
     data: {
-      version: SCHEMA_VERSION, settings, rates, accounts, categories, transactions, recurring, rules,
+      version: SCHEMA_VERSION, settings, rates, accounts, categories, transactions, recurring, rules, favorites, projects,
       view: { ...DEFAULT_VIEW, anchor: today },
     },
   };

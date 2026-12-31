@@ -37,7 +37,9 @@ function mapTags(S, fn) {
   };
   S.transactions.forEach(apply);
   S.recurring.forEach((r) => apply(r.template));
-  return changed;
+  const n = changed;
+  (S.favorites || []).forEach((f) => apply(f.template));
+  return n;
 }
 // Renombrar a un nombre que ya existe fusiona ambas etiquetas.
 export const renameTag = (S, from, to) => mapTags(S, (g) => (tagKey(g) === tagKey(from) ? cleanTag(to) : g));

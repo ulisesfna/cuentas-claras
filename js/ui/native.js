@@ -1,6 +1,8 @@
 // App de Android (APK hecha con Capacitor, ver android-app/). Dentro de la APK existe
-// window.Capacitor: las copias se guardan con «Compartir», el botón «atrás» cierra pantallas y
+// window.Capacitor: las copias se guardan en Documentos, el botón «atrás» cierra pantallas y
 // la app se actualiza desde dentro. En el navegador NATIVE es false y todo va como en la web.
+import { backupDate, backupName, backupsToDelete, sortBackups } from '../core/backups.js';
+
 const Cap = window.Capacitor;
 export const NATIVE = !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform() && typeof Cap.registerPlugin === 'function');
 const P = NATIVE ? {
@@ -23,6 +25,63 @@ export async function shareFile(name, content) {
     if (/cancel/i.test((e && e.message) || '')) return false;
     throw e;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Copias en el propio dispositivo (app de Android)
+// Van a Documentos/Cuentas Claras, que se ve con cualquier explorador de archivos y no se borra al
+// desinstalar. Desde Android 11 no hace falta permiso (la app solo ve los archivos que creó ella). En
+// los anteriores sí, así que allí se usa la carpeta propia de la app, que se borra al desinstalarla.
+// ---------------------------------------------------------------------------
+const PLACES = [
+  { directory: 'DOCUMENTS', folder: 'Cuentas Claras', label: 'Documentos/Cuentas Claras', survives: true },
+  { directory: 'EXTERNAL', folder: 'Copias', label: 'la carpeta de la app', survives: false },
+];
+const fileAt = (place, name) => ({ path: `${place.folder}/${name}`, directory: place.directory });
+
+/** Copias guardadas, de la más nueva a la más antigua: [{ name, date, size, uri, place }] */
+export async function listLocalBackups() {
+  if (!NATIVE) return [];
+  const found = new Map();
+  for (const place of PLACES) {
+    const r = await P.fs.readdir({ path: place.folder, directory: place.directory }).catch(() => null); // aún no existe la carpeta
+    ((r && r.files) || []).forEach((f) => {
+      if (f.type !== 'directory') found.set(f.name, { name: f.name, date: backupDate(f.name), size: f.size, uri: f.uri, place });
+    });
+  }
+  return sortBackups([...found.keys()]).map((n) => found.get(n));
+}
+/** Guarda una copia, comprueba que se lee igual y solo entonces borra las que sobran. */
+export async function saveLocalBackup(content) {
+  const name = backupName();
+  let place = null, error = null;
+  for (const pl of PLACES) {
+    try {
+      await P.fs.writeFile({ ...fileAt(pl, name), data: content, encoding: 'utf8', recursive: true });
+      const back = await P.fs.readFile({ ...fileAt(pl, name), encoding: 'utf8' });
+      if (back.data !== content) throw new Error('La copia no se ha escrito bien');
+      place = pl;
+      break;
+    } catch (e) { error = e; }
+  }
+  if (!place) throw error;
+  const all = await listLocalBackups();
+  for (const old of backupsToDelete(all.map((b) => b.name))) await deleteLocalBackup(all.find((b) => b.name === old)).catch(() => {});
+  return { name, place };
+}
+export const readLocalBackup = async (b) => (await P.fs.readFile({ ...fileAt(b.place, b.name), encoding: 'utf8' })).data;
+export const deleteLocalBackup = (b) => P.fs.deleteFile(fileAt(b.place, b.name));
+
+/** Envía un texto (WhatsApp, correo…). Devuelve 'shared', 'cancelled' o 'copied' (al portapapeles). */
+export async function sendText(title, text) {
+  try {
+    if (NATIVE) { await P.share.share({ title, text, dialogTitle: 'Enviar resumen' }); return 'shared'; }
+    if (navigator.share) { await navigator.share({ title, text }); return 'shared'; }
+  } catch (e) {
+    if ((e && e.name === 'AbortError') || /cancel/i.test((e && e.message) || '')) return 'cancelled';
+  }
+  await navigator.clipboard.writeText(text);
+  return 'copied';
 }
 
 // Avisa cuando la app pasa a primer o segundo plano. En la APK también escucha pause/resume de
